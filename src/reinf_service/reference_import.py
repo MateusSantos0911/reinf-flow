@@ -36,7 +36,7 @@ def import_table(path: Path, event_type: str, version: str, replace: bool = Fals
     rows = sheet.iter_rows(values_only=True)
     header = [str(value).strip() if value is not None else "" for value in next(rows)]
     indices = {name: index for index, name in enumerate(header)}
-    classification_index = indices.get("Classifica??o tribut?ria 85")
+    classification_index = indices.get("Classificação tributária 85")
     required = [
         "Cód. da natureza do rendimento",
         "Natureza de rendimento",
@@ -92,7 +92,7 @@ def run() -> None:
     parser = argparse.ArgumentParser(description="Importa tabelas editaveis da EFD-Reinf")
     parser.add_argument("event_type", choices=["R-4010", "R-4020"])
     parser.add_argument("xlsx", type=Path)
-    parser.add_argument("--version", default="2026-01-15")
+    parser.add_argument("--version", default="2026-08-21-NT04")
     parser.add_argument("--replace", action="store_true")
     args = parser.parse_args()
     Base.metadata.create_all(bind=engine)

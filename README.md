@@ -67,7 +67,7 @@ Execute a migração:
 .\.venv\Scripts\alembic.exe upgrade head
 ```
 
-Importe as tabelas oficiais de 15/01/2026:
+Importe as tabelas oficiais (pacote de 15/01/2026 complementado pela NT 04/2026, de 21/08/2026):
 
 ```powershell
 .\.venv\Scripts\reinf-import-tables.exe R-4010 "C:\dados\EFD-REINF - Tabela R-4010.xlsx" --replace

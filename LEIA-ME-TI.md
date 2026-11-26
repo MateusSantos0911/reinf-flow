@@ -50,7 +50,7 @@ Para carregar as tabelas de referência disponíveis neste pacote:
 .\.venv\Scripts\reinf-import-tables.exe R-4020 "tabelas\EFD-REINF - Tabela R-4020.xlsx" --replace
 ```
 
-As tabelas incluídas são do pacote de 15/01/2026 já fornecido ao projeto. Os schemas e a auditoria documental incluídos refletem a seleção registrada em 07/08/2026. Esta entrega não atualiza nem certifica a vigência da documentação fiscal em 06/10/2026: conferir versões oficiais antes de homologação ou uso fiscal.
+As tabelas incluídas são do pacote de 15/01/2026, complementadas em 26/11/2026 com as linhas da NT EFD-Reinf 04/2026 (natureza 11009 na Tabela 01, R-4010 e R-4020; natureza 20011 na Tabela 01). Os schemas e a auditoria documental incluídos refletem a seleção registrada em 07/08/2026. Esta entrega não atualiza nem certifica a vigência da documentação fiscal em 06/10/2026: conferir versões oficiais antes de homologação ou uso fiscal.
 
 ## API e worker
 
