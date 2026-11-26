@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reinf Flow — R-1000 e Série R-4000</title>
+  <link rel="stylesheet" href="/static/app.css?v=20260821-3">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">RF</span><div><strong>Reinf Flow</strong><small>R-1000 + Série R-4000</small></div></div>
+    <nav id="nav">
+      <button class="nav-item active" data-view="dashboard"><span>⌂</span>Visão geral</button>
+      <button class="nav-item" data-view="r1000"><span>◆</span>R-1000 · Contribuinte</button>
+      <button class="nav-item" data-view="r4010"><span>PF</span>R-4010 · Pessoa física</button>
+      <button class="nav-item" data-view="r4020"><span>PJ</span>R-4020 · Pessoa jurídica</button>
+      <button class="nav-item" data-view="r4099"><span>✓</span>R-4099 · Fechamento</button>
+      <button class="nav-item" data-view="import"><span>⇧</span>Importar planilha</button>
+      <button class="nav-item" data-view="events"><span>≡</span>Eventos e XMLs</button>
+      <button class="nav-item" data-view="batches"><span>↗</span>Lotes e recibos</button>
+      <button class="nav-item" data-view="settings"><span>⚙</span>Administração</button>
+    </nav>
+    <div class="sidebar-footer"><span id="env-dot" class="status-dot"></span><div><small>Ambiente</small><strong id="env-name">Verificando…</strong></div></div>
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <div><p class="eyebrow">EFD-REINF</p><h1 id="page-title">Visão geral</h1></div>
+      <div class="top-actions"><select id="company-switch" class="company-switch hidden" aria-label="Empresa atual"></select><span id="user-label" class="user-label hidden"></span><span id="schema-pill" class="pill">XSD verificando…</span><button class="btn secondary" id="refresh-all">Atualizar</button><button class="btn secondary hidden" id="logout">Sair</button></div>
+    </header>
+
+    <div id="toast" class="toast" role="status"></div>
+
+    <section id="view-dashboard" class="view active">
+      <div class="hero">
+        <div><span class="hero-badge">Fluxo seguro</span><h2>Do dado ao recibo, sem montar XML manualmente.</h2><p>Preencha ou importe os pagamentos. O módulo valida, gera, assina, transmite e acompanha cada evento.</p></div>
+        <div class="inline-actions event-quick-actions"><button class="btn secondary large" data-go="r1000">R-1000</button><button class="btn primary large" data-go="r4010">Criar R-4010</button><button class="btn primary large" data-go="r4020">Criar R-4020</button><button class="btn secondary large" data-go="r4099">R-4099</button></div>
+      </div>
+      <div class="stats-grid">
+        <article class="stat"><span>Eventos cadastrados</span><strong id="stat-events">0</strong><small id="stat-period">Todas as competências</small></article>
+        <article class="stat"><span>Prontos para lote</span><strong id="stat-signed">0</strong><small>XML assinado</small></article>
+        <article class="stat"><span>Em processamento</span><strong id="stat-processing">0</strong><small>Lotes enviados</small></article>
+        <article class="stat"><span>Aceitos</span><strong id="stat-accepted">0</strong><small>Com recibo</small></article>
+      </div>
+      <div class="two-col">
+        <article class="card">
+          <div class="card-head"><div><p class="eyebrow">PRÉ-REQUISITO</p><h3>R-1000 na produção restrita</h3></div><span id="preflight-badge" class="badge neutral">Não consultado</span></div>
+          <p class="muted">Consulte o cadastro existente. Se a Produção Restrita estiver vazia, use a tela Cadastro R-1000 antes do primeiro R-4010/R-4020.</p><button class="link-button" data-go="r1000">Cadastrar agora →</button>
+          <form id="preflight-form" class="compact-form">
+            <label>CNPJ raiz ou CPF<input name="registration_number" required placeholder="00000000"></label>
+            <label>Competência<input name="period" required type="month"></label>
+            <button class="btn primary" type="submit">Consultar R-1000</button>
+          </form>
+          <div id="preflight-result" class="result-box hidden"></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><div><p class="eyebrow">CHECKLIST</p><h3>Preparação para homologação</h3></div></div>
+          <ul class="checklist" id="readiness-list">
+            <li data-ready="schema"><span>✓</span>Pacote XSD oficial íntegro</li>
+            <li data-ready="certificate"><span>•</span><div>Certificado A1 configurado<small id="certificate-detail">Verificando arquivo e senha…</small></div></li>
+            <li data-ready="r1000"><span>•</span>R-1000 ativo na competência</li>
+            <li data-ready="event"><span>•</span>Evento assinado para teste</li>
+          </ul>
+        </article>
+      </div>
+      <article class="card">
+        <div class="card-head"><div><p class="eyebrow">ATIVIDADE</p><h3>Eventos recentes</h3></div><button class="link-button" data-go="events">Ver todos →</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Evento</th><th>Competência</th><th>Beneficiário / referência</th><th>Status</th><th>Criado em</th></tr></thead><tbody id="recent-events"></tbody></table></div>
+      </article>
+    </section>
+
+
+    <section id="view-r1000" class="view">
+      <div class="stepper"><span class="active">1 <b>Contribuinte</b></span><i></i><span>2 <b>Cadastro</b></span><i></i><span>3 <b>XML e envio</b></span></div>
+      <form id="r1000-form" aria-describedby="r1000-required-note">
+        <article class="card form-section">
+          <div class="card-head"><div><p class="eyebrow">PRÉ-REQUISITO</p><h2>R-1000 - Informações do contribuinte</h2><p class="muted">Na primeira carga da Produção Restrita, escolha Inclusão. Depois do aceite, o módulo libera os eventos R-4010 e R-4020 da vigência informada.</p></div><span class="badge warn">Produção restrita</span></div>
+          <div class="info-banner">O R-1000 deve ser enviado em lote próprio. Aguarde o recibo de aceite antes de transmitir os pagamentos.</div>
+          <p class="required-note" id="r1000-required-note"><span class="required-note-mark" aria-hidden="true">*</span><strong>Campo obrigatório</strong><span class="required-note-condition">Obrigatório quando indicado</span></p>
+          <div class="form-grid four">
+            <label><span class="field-caption">Operação <em class="required-marker" aria-hidden="true">*</em></span><select name="operation" required><option value="inclusion">Inclusão inicial</option><option value="alteration">Alteração</option><option value="deletion">Exclusão</option></select></label>
+            <label><span class="field-caption">Início da validade <em class="required-marker" aria-hidden="true">*</em></span><input name="validity_start" type="month" required></label>
+            <label>Fim da validade<input name="validity_end" type="month"></label>
+            <label>Identificador interno<input name="external_id" maxlength="100" placeholder="Ex.: R1000-RESTRITA-2026-08"></label>
+            <label><span class="field-caption">Tipo de inscrição <em class="required-marker" aria-hidden="true">*</em></span><select name="contributor_type" required><option value="1">CNPJ</option><option value="2">CPF</option></select></label>
+            <label><span class="field-caption">CNPJ raiz / CPF <em class="required-marker" aria-hidden="true">*</em></span><input name="contributor_number" required placeholder="00000000"></label>
+          </div>
+        </article>
+
+        <div id="r1000-registration-fields">
+          <article class="card form-section">
+            <div class="section-title"><span>1</span><div><h3>Classificação e indicadores</h3><p>Informe conforme o cadastro fiscal da empresa. Para uma pessoa jurídica comum, normalmente a classificação é 99.</p></div></div>
+            <div class="form-grid four">
+              <label><span class="field-caption">Classificação tributária <em class="required-marker" aria-hidden="true">*</em></span><select name="tax_classification" data-r1000-required required>
+                <option value="99">99 - Pessoa jurídica em geral</option><option value="01">01 - Simples, contribuição substituída</option><option value="02">02 - Simples, não substituída</option><option value="03">03 - Simples, substituída e não substituída</option><option value="04">04 - MEI</option><option value="06">06 - Agroindústria</option><option value="07">07 - Produtor rural PJ</option><option value="08">08 - Consórcio de produtores</option><option value="09">09 - OGMO</option><option value="10">10 - Entidade sindical Lei 12.023</option><option value="11">11 - Associação desportiva</option><option value="13">13 - Instituição financeira</option><option value="14">14 - Sindicato em geral</option><option value="21">21 - Pessoa física</option><option value="22">22 - Segurado especial</option><option value="60">60 - Missão diplomática</option><option value="70">70 - Decreto 5.436/2005</option><option value="80">80 - Entidade beneficente isenta</option><option value="85">85 - Administração pública</option>
+              </select></label>
+              <label><span class="field-caption">Obrigada à ECD <em class="required-marker" aria-hidden="true">*</em></span><select name="accounting_required" data-r1000-required required><option value="1">Sim</option><option value="0">Não</option></select></label>
+              <label><span class="field-caption">Desoneração da folha <em class="required-marker" aria-hidden="true">*</em></span><select name="payroll_tax_exemption" data-r1000-required required><option value="0">Não aplicável</option><option value="1">Sim</option></select></label>
+              <label><span class="field-caption">Acordo internacional de multa <em class="required-marker" aria-hidden="true">*</em></span><select name="international_fine_exemption" data-r1000-required required><option value="0">Sem acordo</option><option value="1">Com acordo</option></select></label>
+              <label id="r1000-legal-situation-label"><span class="field-caption">Situação da pessoa jurídica</span><small class="field-condition">Obrigatória para CNPJ</small><select name="legal_entity_situation"><option value="0">Normal</option><option value="1">Extinção</option><option value="2">Fusão</option><option value="3">Cisão</option><option value="4">Incorporação</option></select></label>
+              <label id="r1000-legal-nature-label"><span class="field-caption">Natureza jurídica</span><small class="field-condition">Obrigatória na classificação 85</small><input name="legal_nature" maxlength="4" placeholder="Ex.: 1023"></label>
+              <label id="r1000-efr-indicator-label"><span class="field-caption">Ente Federativo Responsável</span><small class="field-condition">Obrigatório para naturezas jurídicas de EFR</small><select name="efr_indicator"><option value="">Não se aplica</option><option value="S">O próprio contribuinte é o EFR</option><option value="N">Unidade vinculada a outro EFR</option></select></label>
+              <label id="r1000-efr-cnpj" class="hidden"><span class="field-caption">CNPJ do EFR <em class="required-marker" aria-hidden="true">*</em></span><input name="efr_cnpj" maxlength="14" placeholder="00000000000000"></label>
+            </div>
+          </article>
+
+          <article class="card form-section">
+            <div class="section-title"><span>2</span><div><h3>Contato do contribuinte</h3><p>O telefone fixo ou celular é obrigatório; basta preencher um deles.</p></div></div>
+            <div class="form-grid four">
+              <label><span class="field-caption">Nome do contato <em class="required-marker" aria-hidden="true">*</em></span><input name="contact_name" maxlength="70" data-r1000-required required></label>
+              <label><span class="field-caption">CPF do contato <em class="required-marker" aria-hidden="true">*</em></span><input name="contact_cpf" maxlength="11" data-r1000-required required placeholder="00000000000"></label>
+              <label id="r1000-mobile-label"><span class="field-caption">Celular</span><small class="field-condition">Preencha o celular ou o telefone fixo</small><input name="contact_mobile" maxlength="13" placeholder="Somente números"></label>
+              <label id="r1000-landline-label"><span class="field-caption">Telefone fixo</span><small class="field-condition">Preencha o telefone fixo ou o celular</small><input name="contact_landline" maxlength="13" placeholder="Somente números"></label>
+              <label>E-mail<input name="contact_email" type="email" maxlength="60"></label>
+            </div>
+            <details><summary><strong>Campos especiais</strong><span>EFR, entidade vinculada à União, software house e outros casos específicos</span></summary><label>JSON avançado<textarea name="registration_advanced_json" rows="7" spellcheck="false" placeholder='{"union_entity": 0, "software_houses": [], "efr": null}'></textarea></label></details>
+          </article>
+
+          <article id="r1000-new-validity" class="card form-section hidden">
+            <div class="section-title"><span>3</span><div><h3>Nova validade</h3><p>Preencha somente quando a alteração também mudar o período de vigência.</p></div></div>
+            <div class="form-grid two"><label><span class="field-caption">Novo início</span><small class="field-condition">Obrigatório se o novo término for preenchido</small><input name="new_validity_start" type="month"></label><label>Novo término<input name="new_validity_end" type="month"></label></div>
+          </article>
+        </div>
+
+        <div class="sticky-actions"><button type="submit" class="btn primary large">Validar e gerar R-1000</button></div>
+      </form>
+    </section>
+
+    <section id="view-r4000-event" class="view">
+      <div class="stepper"><span class="active">1 <b>Identificação</b></span><i></i><span>2 <b>Pagamentos</b></span><i></i><span>3 <b>Revisão e XML</b></span></div>
+      <form id="event-form" data-event-type="R-4010" aria-describedby="event-required-note beneficiary-info">
+        <article class="card form-section">
+          <div class="card-head"><div><p class="eyebrow" id="event-screen-code">R-4010</p><h2 id="event-screen-title">Pagamento ou crédito a beneficiário pessoa física</h2><p class="muted" id="event-screen-description">Informe os rendimentos pagos ou creditados à pessoa física.</p></div><span class="badge warn">Produção restrita</span></div>
+          <p class="required-note" id="event-required-note"><span class="required-note-mark" aria-hidden="true">*</span><strong>Campo obrigatório</strong><span class="required-note-condition">Obrigatório quando indicado</span></p>
+        </article>
+
+        <article class="card form-section">
+          <div class="section-title"><span>1</span><div><h3>Evento e contribuinte</h3><p>Dados que identificam a escrituração e a empresa declarante.</p></div></div>
+          <div class="form-grid four">
+            <label><span class="field-caption">Competência <em class="required-marker" aria-hidden="true">*</em></span><input name="period" type="month" required></label>
+            <label><span class="field-caption">Ambiente <em class="required-marker" aria-hidden="true">*</em></span><select name="environment" required><option value="2">Produção restrita</option><option value="1">Produção</option></select></label>
+            <label><span class="field-caption">Tipo de envio <em class="required-marker" aria-hidden="true">*</em></span><select name="rectification" required><option value="1">Original</option><option value="2">Retificação</option></select></label>
+            <label id="previous-receipt-label"><span class="field-caption">Recibo anterior</span><small class="field-condition">Obrigatório na retificação</small><input name="previous_receipt" placeholder="Número do recibo anterior"></label>
+            <label><span class="field-caption">Tipo de inscrição <em class="required-marker" aria-hidden="true">*</em></span><select name="contributor_type" required><option value="1">CNPJ</option><option value="2">CPF</option></select></label>
+            <label><span class="field-caption">CNPJ raiz / CPF <em class="required-marker" aria-hidden="true">*</em></span><input name="contributor_number" required placeholder="00000000"></label>
+            <label>Natureza jurídica<input name="legal_nature" maxlength="4" placeholder="Opcional"></label>
+            <label>Identificador interno<input name="external_id" maxlength="100" placeholder="Ex.: ERP-2026-0001"></label>
+          </div>
+        </article>
+
+        <article class="card form-section">
+          <div class="section-title"><span>2</span><div><h3>Estabelecimento e beneficiário</h3><p>Equivale à primeira tela do portal da Receita.</p></div></div>
+          <div class="info-banner" id="beneficiary-info">Para residentes no Brasil, informe o CPF do beneficiário. O nome é usado quando o beneficiário reside no exterior.</div>
+          <div class="form-grid four">
+            <label><span class="field-caption">Inscrição do estabelecimento <em class="required-marker" aria-hidden="true">*</em></span><select name="establishment_type" required><option value="1">CNPJ</option><option value="2">CPF</option><option value="3">CAEPF</option></select></label>
+            <label><span class="field-caption">Número do estabelecimento <em class="required-marker" aria-hidden="true">*</em></span><input name="establishment_number" required placeholder="00000000000000"></label>
+            <label id="beneficiary-document-label"><span class="field-caption" id="beneficiary-document-text">CPF do beneficiário</span><small class="field-condition active">CPF/CNPJ ou nome é obrigatório</small><input name="beneficiary_document" placeholder="00000000000" aria-describedby="beneficiary-info"></label>
+            <label id="beneficiary-name-label"><span class="field-caption">Nome do beneficiário</span><small class="field-condition">Obrigatório para beneficiário no exterior</small><input name="beneficiary_name" maxlength="70" placeholder="Exterior ou identificação complementar" aria-describedby="beneficiary-info"></label>
+            <label>Identificador adicional<input name="additional_event_id" maxlength="8"></label>
+            <label id="exempt-field" class="hidden">Isenção / imunidade<select name="exempt_or_immune"><option value="">Não se aplica</option><option value="2">Isenta</option><option value="3">Imune</option></select></label>
+          </div>
+        </article>
+
+        <article class="card form-section">
+          <div class="section-title between"><div class="section-title"><span>3</span><div><h3>Pagamentos ou créditos</h3><p id="payments-requirement">Natureza e data são obrigatórias em cada pagamento. Informe ao menos um pagamento ou plano de saúde.</p></div></div><button type="button" class="btn secondary" id="add-payment">＋ Adicionar pagamento</button></div>
+          <div id="payments"></div>
+        </article>
+
+        <article class="card form-section">
+          <details>
+            <summary><strong>Dados avançados do evento</strong><span>Dependentes, plano de saúde e demais grupos raros</span></summary>
+            <p class="muted">Informe apenas quando aplicável. O conteúdo será mesclado ao evento e validado antes de gerar o XML.</p>
+            <label>JSON avançado do evento<textarea name="event_advanced_json" rows="7" spellcheck="false" placeholder='{"dependents": [], "health_plans": []}'></textarea></label>
+          </details>
+        </article>
+
+        <div class="sticky-actions"><button type="button" class="btn secondary" id="preview-payload">Revisar dados</button><button type="submit" class="btn primary large">Validar e gerar XML</button></div>
+      </form>
+      <dialog id="review-dialog"><div class="dialog-head"><h3>Revisão do evento</h3><button type="button" data-close-dialog aria-label="Fechar revisão">×</button></div><pre id="payload-preview"></pre><div class="dialog-actions"><button type="button" class="btn secondary" data-close-dialog>Voltar</button><button type="button" class="btn primary" id="confirm-create">Gerar XML</button></div></dialog>
+    </section>
+
+    <section id="view-import" class="view">
+      <div class="two-col import-layout">
+        <article class="card">
+          <p class="eyebrow">R-4010 EM LOTE</p><h2>Importar pagamentos por uma única planilha</h2><p class="muted">Preencha somente uma aba, com uma linha para cada pagamento. O evento e o ambiente de produção restrita são definidos automaticamente.</p>
+          <a class="btn secondary full" href="/api/v1/import/template">↓ Baixar modelo simplificado</a>
+          <form id="import-form" class="dropzone">
+            <input id="import-file" name="file" type="file" accept=".xlsx,.csv" required>
+            <div><strong>Arraste a planilha ou escolha um arquivo</strong><small>XLSX com uma única aba e oito colunas.</small></div>
+            <button class="btn primary" type="submit">Validar e importar</button>
+          </form>
+          <div id="import-result" class="result-box hidden"></div>
+        </article>
+        <article class="card">
+          <p class="eyebrow">PREENCHIMENTO SIMPLES</p><h3>Somente as informações do pagamento</h3>
+          <ol class="sheet-guide">
+            <li><span>1</span><div><strong>Identificação</strong><small>Competência, CPF do beneficiário e CNPJ do estabelecimento.</small></div></li>
+            <li><span>2</span><div><strong>Pagamento</strong><small>Natureza do rendimento e data do pagamento.</small></div></li>
+            <li><span>3</span><div><strong>Valores</strong><small>Rendimento bruto, rendimento tributável e IR retido.</small></div></li>
+          </ol>
+          <div class="info-banner">O sistema deriva o CNPJ raiz, fixa R-4010 e produção restrita, gera os identificadores internos e agrupa várias linhas do mesmo beneficiário no mesmo evento.</div>
+        </article>
+      </div>
+    </section>
+
+    <section id="view-events" class="view">
+      <article class="card">
+        <div class="card-head"><div><p class="eyebrow">ESCRITURAÇÃO</p><h3>Eventos e XMLs</h3><p class="muted">A abertura mostra somente eventos novos, aguardando assinatura. Use os filtros para consultar eventos que já seguiram no processo.</p></div><div class="inline-actions"><button class="btn secondary" id="sign-selected">Assinar selecionados</button><button class="btn primary" id="batch-selected">Criar lote</button></div></div>
+        <div class="filters event-filters">
+          <label class="filter-field"><span>Tipo de evento</span><select id="event-filter-type"><option value="">Todos os eventos</option><option>R-1000</option><option>R-4010</option><option>R-4020</option><option>R-4099</option></select></label>
+          <label class="filter-field"><span>Situação</span><select id="event-filter-status"><option value="generated" selected>Novos — aguardando assinatura</option><option value="">Todos os estados</option><option value="signed">Assinado</option><option value="queued">Na fila</option><option value="batched">Em lote</option><option value="submitted">Transmitido</option><option value="processing">Processando</option><option value="accepted">Aceito</option><option value="rejected">Rejeitado</option><option value="technical_error">Erro técnico</option></select></label>
+          <label class="filter-field"><span>Competência</span><input id="event-filter-period" type="month"></label>
+          <button type="button" class="btn secondary" id="event-filter-new">Somente novos</button>
+          <small class="filter-summary" id="event-filter-summary"></small>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="select-all-events"></th><th>Evento</th><th>Competência</th><th>Contribuinte</th><th>Status</th><th>XML</th></tr></thead><tbody id="events-table"></tbody></table></div>
+      </article>
+    </section>
+
+    <section id="view-batches" class="view">
+      <article class="card">
+        <div class="card-head"><div><p class="eyebrow">TRANSMISSÃO</p><h3>Lotes e recibos</h3><p class="muted">Consulte o tipo do evento, competência, protocolo e recibo diretamente na lista. Abra os detalhes para ver os XMLs enviados e devolvidos pela Receita.</p></div><div class="inline-actions"><button class="btn secondary" id="export-batches">Exportar Excel</button><button class="btn secondary" id="refresh-batches">Atualizar</button></div></div>
+        <div class="filters batch-filters">
+          <label class="filter-field"><span>Tipo de evento</span><select id="batch-filter-type"><option value="">Todos os eventos</option><option>R-1000</option><option>R-4010</option><option>R-4020</option><option>R-4099</option></select></label>
+          <label class="filter-field"><span>Situação do lote</span><select id="batch-filter-status"><option value="">Todos os estados</option><option value="created">Criado</option><option value="queued">Na fila</option><option value="submitted">Transmitido</option><option value="processing">Processando</option><option value="processed">Processado</option><option value="partial">ERRO</option><option value="rejected">Rejeitado</option><option value="technical_error">Erro técnico</option></select></label>
+          <label class="filter-field"><span>Competência</span><input id="batch-filter-period" type="month"></label>
+          <label class="filter-field"><span>Recibo</span><select id="batch-filter-receipt"><option value="">Com ou sem recibo</option><option value="with">Somente com recibo</option><option value="without">Somente sem recibo</option></select></label>
+          <button type="button" class="btn secondary" id="batch-filter-reset">Limpar filtros</button>
+          <small class="filter-summary" id="batch-filter-summary"></small>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Lote</th><th>Evento</th><th>Competência</th><th>Status</th><th>Recibo</th><th>Protocolo</th><th>Ação</th></tr></thead><tbody id="batches-table"></tbody></table></div>
+      </article>
+    </section>
+
+    <dialog id="batch-detail-dialog" class="batch-detail-dialog">
+      <div class="dialog-head"><div><p class="eyebrow">RETORNO DA RECEITA</p><h3 id="batch-detail-title">Detalhes do lote</h3></div><button type="button" data-close-batch-dialog aria-label="Fechar">×</button></div>
+      <div class="batch-detail-content">
+        <div id="batch-detail-summary" class="batch-summary-grid"></div>
+        <div id="batch-detail-events"></div>
+        <div id="batch-xml-actions" class="xml-actions"></div>
+        <section id="batch-xml-panel" class="xml-panel hidden"><div class="xml-panel-head"><strong id="batch-xml-title">XML</strong><button type="button" class="link-button" id="close-xml-preview">Ocultar</button></div><pre id="batch-xml-preview"></pre></section>
+      </div>
+      <div class="dialog-actions"><button type="button" class="btn secondary" data-close-batch-dialog>Fechar</button></div>
+    </dialog>
+
+    <section id="view-r4099" class="view">
+      <article class="card narrow">
+        <p class="eyebrow">R-4099</p><h2>Fechamento ou reabertura da série R-4000</h2><p class="muted">Faça o fechamento somente depois que todos os R-4010/R-4020 da competência estiverem aceitos.</p>
+        <p class="required-note" id="r4099-required-note"><span class="required-note-mark" aria-hidden="true">*</span><strong>Campo obrigatório</strong><span class="required-note-condition">Nome e CPF tornam-se obrigatórios se o responsável for informado</span></p>
+        <form id="closing-form" class="form-grid two" aria-describedby="r4099-required-note">
+          <label><span class="field-caption">Competência <em class="required-marker" aria-hidden="true">*</em></span><input name="period" type="month" required></label>
+          <label><span class="field-caption">Operação <em class="required-marker" aria-hidden="true">*</em></span><select name="closing" required><option value="true">Fechar movimento</option><option value="false">Reabrir movimento</option></select></label>
+          <label><span class="field-caption">CNPJ raiz / CPF <em class="required-marker" aria-hidden="true">*</em></span><input name="contributor_number" required></label>
+          <label>Identificador interno<input name="external_id" placeholder="Ex.: fechamento-2026-08"></label>
+          <label id="responsible-name-label"><span class="field-caption">Responsável</span><small class="field-condition">Obrigatório se algum dado do responsável for informado</small><input name="responsible_name" maxlength="70"></label>
+          <label id="responsible-cpf-label"><span class="field-caption">CPF do responsável</span><small class="field-condition">Obrigatório junto com o nome</small><input name="responsible_cpf" maxlength="11"></label>
+          <label>Telefone<input name="responsible_phone" maxlength="13"></label>
+          <label>E-mail<input name="responsible_email" type="email" maxlength="60"></label>
+          <button class="btn primary" type="submit">Gerar R-4099</button>
+        </form>
+      </article>
+    </section>
+
+
+    <section id="view-settings" class="view">
+      <div id="settings-local" class="info-banner hidden">O controle de acesso ainda está em modo local. Crie o primeiro administrador em <a href="/login">/login</a> e depois ative REINF_AUTH_ENABLED.</div>
+      <div id="settings-auth" class="hidden">
+        <div class="two-col">
+          <article class="card"><p class="eyebrow">EMPRESA ATUAL</p><h2 id="settings-company-name">—</h2><p id="settings-company-registration" class="muted">—</p><p id="settings-company-role" class="muted">—</p></article>
+          <article class="card"><p class="eyebrow">CERTIFICADO A1</p><h3 id="settings-certificate-status">Não configurado</h3><p id="settings-certificate-detail" class="muted">Envie o PFX; a senha não fica no navegador.</p></article>
+        </div>
+        <div id="settings-admin" class="hidden">
+          <div class="two-col">
+            <article class="card form-section"><h3>Certificado desta empresa</h3><form id="certificate-form" class="form-grid two"><label>Arquivo PFX/P12<input name="file" type="file" accept=".pfx,.p12" required></label><label>Senha do certificado<input name="password" type="password" autocomplete="off" required></label><button class="btn primary" type="submit">Guardar com criptografia</button></form></article>
+            <article class="card form-section"><h3>Adicionar outra empresa</h3><form id="company-form" class="form-grid two"><label>Nome da empresa<input name="name" required minlength="2"></label><label>CNPJ raiz ou completo<input name="registration_number" required minlength="8" maxlength="14"></label><button class="btn primary" type="submit">Criar empresa</button></form></article>
+          </div>
+          <article class="card form-section"><div class="card-head"><div><p class="eyebrow">ACESSOS</p><h3>Usuários e permissões</h3></div></div><form id="user-form" class="form-grid four"><label>Nome<input name="full_name" required></label><label>E-mail<input name="email" type="email" required></label><label>Senha inicial<input name="initial_password" type="password" minlength="12" required></label><label>Permissão<select name="role"><option value="viewer">Visualizador</option><option value="operator">Operador</option><option value="admin">Administrador</option></select></label><button class="btn primary" type="submit">Adicionar usuário</button></form><div class="table-wrap"><table><thead><tr><th>Usuário</th><th>Permissão</th><th>Situação</th><th>Último acesso</th></tr></thead><tbody id="settings-users"></tbody></table></div></article>
+          <article class="card"><div class="card-head"><div><p class="eyebrow">AUDITORIA</p><h3>Atividade recente</h3></div></div><div class="table-wrap"><table><thead><tr><th>Data</th><th>Ação</th><th>Resultado</th><th>Usuário</th><th>Origem</th></tr></thead><tbody id="settings-audit"></tbody></table></div></article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <template id="payment-template">
+    <div class="payment-card">
+      <div class="payment-head"><strong>Pagamento <span class="payment-number"></span></strong><button type="button" class="icon-button remove-payment">Remover</button></div>
+      <div class="form-grid four payment-fields"></div>
+      <details class="advanced-payment"><summary><strong>Dados avançados deste pagamento</strong><span>RRA, deduções, processos, exterior ou SCP/FCI</span></summary><label>JSON avançado<textarea class="payment-advanced-json" rows="6" spellcheck="false" placeholder='{"deductions": [], "exempt_income": [], "rra": null}'></textarea></label></details>
+    </div>
+  </template>
+  <script src="/static/app.js?v=20260821-4" defer></script>
+</body>
+</html>

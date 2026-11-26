@@ -1,0 +1,82 @@
+{
+  "ruleset_version": "2026-08-07",
+  "rules": [
+    {
+      "id": "NT02-2026-R4010-12001-ISENCAO-12",
+      "source": "Nota Tecnica EFD-Reinf 02/2026",
+      "event_type": "R-4010",
+      "valid_from": "2026-01-01",
+      "nature_codes": [
+        "12001"
+      ],
+      "context": "payment",
+      "field": "exemption_type",
+      "effect": "allowed_additions",
+      "values": [
+        12
+      ],
+      "description": "Adiciona o tipo de isencao 12 para pagamentos com CNR 12001."
+    },
+    {
+      "id": "NT02-2026-R4010-10001-ISENCAO-5-FIM",
+      "source": "Nota Tecnica EFD-Reinf 02/2026",
+      "event_type": "R-4010",
+      "valid_from": "2026-05-01",
+      "nature_codes": [
+        "10001"
+      ],
+      "context": "payment",
+      "field": "exemption_type",
+      "effect": "forbidden_values",
+      "values": [
+        5
+      ],
+      "description": "Veda o tipo de isencao 5 para CNR 10001 a partir da PA 05/2026."
+    },
+    {
+      "id": "NO01-2026-R4010-RRA-DEDUCOES",
+      "source": "Nota Orientativa EFD-Reinf 01/2026",
+      "event_type": "R-4010",
+      "valid_from": "2026-01-01",
+      "nature_codes": [],
+      "context": "rra",
+      "field": "deduction_type",
+      "effect": "allowed_values",
+      "values": [
+        1,
+        5
+      ],
+      "description": "Em RRA, somente os tipos de deducao 1 e 5 sao admitidos."
+    },
+    {
+      "id": "NO01-2026-R4010-RRA-ISENCOES",
+      "source": "Nota Orientativa EFD-Reinf 01/2026",
+      "event_type": "R-4010",
+      "valid_from": "2026-01-01",
+      "nature_codes": [],
+      "context": "rra",
+      "field": "exemption_type",
+      "effect": "allowed_values",
+      "values": [
+        1,
+        6,
+        10
+      ],
+      "description": "Em RRA, somente os tipos de isencao 1, 6 e 10 sao admitidos."
+    },
+    {
+      "id": "NO01-2026-R4010-RRA-CNR-HABILITADO",
+      "source": "Nota Orientativa EFD-Reinf 01/2026",
+      "event_type": "R-4010",
+      "valid_from": "2026-01-01",
+      "nature_codes": [],
+      "context": "rra",
+      "field": "nature_rra_allowed",
+      "effect": "allowed_values",
+      "values": [
+        1
+      ],
+      "description": "RRA somente pode usar CNR marcada como RRA=Sim na Tabela 01."
+    }
+  ]
+}

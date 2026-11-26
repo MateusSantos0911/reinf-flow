@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acesso — Reinf Flow</title>
+  <link rel="stylesheet" href="/static/login.css?v=20260807-1">
+</head>
+<body>
+  <main class="login-shell">
+    <section class="login-brand">
+      <span class="brand-mark">RF</span>
+      <p class="eyebrow">EFD-REINF</p>
+      <h1>Reinf Flow</h1>
+      <p>Eventos, XMLs, lotes e recibos protegidos por empresa.</p>
+      <ul><li>Sessão segura no servidor</li><li>Permissões por empresa</li><li>Auditoria de cada operação</li></ul>
+    </section>
+
+    <section class="login-card">
+      <div id="message" class="message hidden" role="status"></div>
+
+      <form id="login-form">
+        <p class="eyebrow">ACESSO SEGURO</p>
+        <h2>Entrar</h2>
+        <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+        <label>Senha<input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Entrar</button>
+        <button type="button" class="link" id="show-forgot">Esqueci minha senha</button>
+      </form>
+
+      <form id="setup-form" class="hidden">
+        <p class="eyebrow">PRIMEIRO ACESSO</p>
+        <h2>Criar empresa e administrador</h2>
+        <p class="hint">O histórico local existente será vinculado a esta empresa.</p>
+        <label>Nome da empresa<input name="company_name" required minlength="2"></label>
+        <label>CNPJ raiz ou completo<input name="registration_number" required minlength="8" maxlength="14"></label>
+        <label>Nome do administrador<input name="full_name" required minlength="2"></label>
+        <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+        <label>Senha<input name="password" type="password" autocomplete="new-password" required minlength="12"><small>Mínimo de 12 caracteres.</small></label>
+        <label id="bootstrap-field" class="hidden">Token de instalação<input name="bootstrap_token" type="password"></label>
+        <button type="submit">Criar acesso inicial</button>
+      </form>
+
+      <form id="forgot-form" class="hidden">
+        <p class="eyebrow">RECUPERAÇÃO</p>
+        <h2>Redefinir senha</h2>
+        <label>E-mail<input name="email" type="email" required></label>
+        <button type="submit">Enviar instruções</button>
+        <button type="button" class="link back-login">Voltar</button>
+      </form>
+
+      <form id="reset-form" class="hidden">
+        <p class="eyebrow">NOVA SENHA</p>
+        <h2>Escolha uma nova senha</h2>
+        <label>Nova senha<input name="password" type="password" autocomplete="new-password" required minlength="12"></label>
+        <button type="submit">Salvar nova senha</button>
+      </form>
+    </section>
+  </main>
+  <script src="/static/login.js?v=20260807-1"></script>
+</body>
+</html>

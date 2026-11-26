@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: reinf
+      POSTGRES_USER: reinf
+      POSTGRES_PASSWORD: reinf
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reinf"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "5432:5432"
+    volumes:
+      - reinf-postgres:/var/lib/postgresql/data
+
+  api:
+    build: .
+    command: reinf-api
+    env_file: .env
+    environment:
+      REINF_DATABASE_URL: postgresql+psycopg://reinf:reinf@postgres:5432/reinf
+      REINF_PFX_PATH: /run/secrets/certificado.pfx
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./schemas:/app/schemas:ro
+      - ./rules:/app/rules:ro
+      - ./secrets:/run/secrets:ro
+
+  worker:
+    build: .
+    command: reinf-worker
+    env_file: .env
+    environment:
+      REINF_DATABASE_URL: postgresql+psycopg://reinf:reinf@postgres:5432/reinf
+      REINF_PFX_PATH: /run/secrets/certificado.pfx
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./schemas:/app/schemas:ro
+      - ./rules:/app/rules:ro
+      - ./secrets:/run/secrets:ro
+
+volumes:
+  reinf-postgres:
+

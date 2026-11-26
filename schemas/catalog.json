@@ -1,0 +1,36 @@
+{
+  "catalog_version": 1,
+  "updated_at": "2026-08-07T00:00:00-03:00",
+  "releases": [
+    {
+      "id": "efd-reinf-2.1.2-cnpj-alpha-nt03-2026",
+      "layout_version": "2.1.2",
+      "namespace_version": "v2_01_02",
+      "source": "Pacote XSD oficial EFD-Reinf v2.1.2 - CNPJ Alfanumerico",
+      "package": "efd-reinf-xsd-2.1.2.zip",
+      "package_sha256": "26A82D92BDCCC4DDDC56150E08080E60043315964B9F7E6800A3402F6218D4B9",
+      "directory": "current/XSD EFD-Reinf v2.1.2 - CNPJ Alfanumerico",
+      "schemas": {
+        "R-4010": "R-4010-evt4010PagtoBeneficiarioPF-v2_01_02.xsd",
+        "R-4020": "R-4020-evt4020PagtoBeneficiarioPJ-v2_01_02.xsd",
+        "batch": "envioLoteEventosAssincrono-v1_00_00.xsd",
+        "batch-return": "retornoLoteEventosAssincrono-v1_00_00.xsd",
+        "receipt-query": "retornoRecibosChaveEvento-v1_05_01.xsd",
+        "R-4099": "R-4099-evt4099FechamentoDirf-v2_01_02.xsd",
+        "R-1000": "R-1000-evtInfoContribuinte-v2_01_02.xsd"
+      },
+      "deployments": {
+        "restricted": {
+          "status": "active",
+          "effective_from": "2026-08-06T23:00:00-03:00",
+          "source_note": "Implantacao do CNPJ alfanumerico na producao restrita em 06/08/2026"
+        },
+        "production": {
+          "status": "scheduled",
+          "effective_from": "2026-08-08T21:00:00-03:00",
+          "source_note": "Implantacao em producao programada para 08/08/2026; ativar apenas apos confirmacao oficial"
+        }
+      }
+    }
+  ]
+}

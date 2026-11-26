@@ -1,0 +1,93 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - reinf-postgres:/var/lib/postgresql/data
+    networks: [backend]
+
+  api:
+    build: .
+    restart: unless-stopped
+    command: ["sh", "-c", "alembic upgrade head && reinf-api"]
+    env_file: .env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose: ["8000"]
+    networks: [backend, edge]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["sh", "-c", "alembic upgrade head && reinf-worker"]
+    env_file: .env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend, egress]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      REINF_DOMAIN: ${REINF_DOMAIN}
+    depends_on: [api]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [edge]
+    security_opt: ["no-new-privileges:true"]
+
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/usr/local/bin/reinf-backup.sh"]
+    volumes:
+      - ./deploy/backup.sh:/usr/local/bin/reinf-backup.sh:ro
+      - ./backups:/backups
+    networks: [backend]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  reinf-postgres:
+  caddy-data:
+  caddy-config:
+
+networks:
+  backend:
+    internal: true
+  edge:
+  egress:
+

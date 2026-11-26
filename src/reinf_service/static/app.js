@@ -1,0 +1,737 @@
+const state = { events: [], allEvents: [], batches: [], health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
+const eventTypeByView = {r4010:"R-4010",r4020:"R-4020"};
+const titles = {dashboard:"Visão geral",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar planilha",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
+const statusNames = {draft:"Rascunho",generated:"Aguardando assinatura",signed:"Assinado",queued:"Na fila",batched:"Em lote",submitted:"Transmitido",processing:"Processando",accepted:"Aceito",rejected:"Rejeitado",technical_error:"Erro técnico",created:"Criado",processed:"Processado",partial:"ERRO",active:"Ativo"};
+
+const $ = (selector, root=document) => root.querySelector(selector);
+const $$ = (selector, root=document) => [...root.querySelectorAll(selector)];
+const clean = value => value === "" || value == null ? undefined : value;
+
+async function api(path, options={}) {
+  const method = (options.method || "GET").toUpperCase();
+  const headers = new Headers(options.headers || {});
+  if (state.csrf && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) headers.set("X-CSRF-Token", state.csrf);
+  const response = await fetch(path, {...options, headers});
+  if (response.status === 401 && !path.includes("/auth/")) {
+    location.href = "/login";
+    throw new Error("Sessão expirada");
+  }
+  const contentType = response.headers.get("content-type") || "";
+  const body = contentType.includes("json") ? await response.json() : await response.text();
+  if (!response.ok) {
+    const detail = typeof body === "object" ? body.detail || JSON.stringify(body) : body;
+    throw new Error(detail || `HTTP ${response.status}`);
+  }
+  return body;
+}
+
+
+async function loadAuth() {
+  const status = await api("/api/v1/auth/status");
+  if (!status.enabled) return;
+  state.auth = await api("/api/v1/auth/me");
+  state.csrf = state.auth.csrf_token;
+  const companySelect = $("#company-switch");
+  companySelect.innerHTML = state.auth.companies.map(item => `<option value="${item.id}" ${item.id === state.auth.company.id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("");
+  companySelect.classList.remove("hidden");
+  $("#user-label").textContent = `${state.auth.user.full_name} · ${state.auth.company.role}`;
+  $("#user-label").classList.remove("hidden");
+  $("#logout").classList.remove("hidden");
+  companySelect.addEventListener("change", async event => {
+    await api(`/api/v1/auth/company/${event.target.value}`, {method:"POST"});
+    location.reload();
+  });
+  $("#logout").addEventListener("click", async () => {
+    await api("/api/v1/auth/logout", {method:"POST"});
+    location.href = "/login";
+  });
+}
+
+function toast(message, error=false) {
+  const element = $("#toast");
+  element.textContent = message;
+  element.className = `toast show${error ? " error" : ""}`;
+  element.setAttribute("role", error ? "alert" : "status");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => element.className = "toast", 4200);
+}
+
+function setRequired(control, required) {
+  if (!control) return;
+  control.required = Boolean(required);
+  if (required) control.setAttribute("aria-required", "true");
+  else control.removeAttribute("aria-required");
+  const label = control.closest("label");
+  const caption = label ? $(".field-caption", label) : null;
+  if (caption) {
+    let marker = $(".required-marker", caption);
+    if (required && !marker) {
+      marker = document.createElement("em");
+      marker.className = "required-marker";
+      marker.setAttribute("aria-hidden", "true");
+      marker.textContent = "*";
+      caption.append(" ", marker);
+    }
+    if (marker) marker.classList.toggle("hidden", !required);
+  }
+  const condition = label ? $(".field-condition", label) : null;
+  if (condition) condition.classList.toggle("active", Boolean(required));
+}
+
+function validateForm(form) {
+  form.classList.add("was-validated");
+  const valid = form.reportValidity();
+  $$("input, select, textarea", form).forEach(control => {
+    if (control.willValidate && !control.validity.valid) control.setAttribute("aria-invalid", "true");
+    else control.removeAttribute("aria-invalid");
+  });
+  return valid;
+}
+
+function showView(name) {
+  const eventType = eventTypeByView[name];
+  const targetView = eventType ? "r4000-event" : name;
+  if (eventType) {
+    const form = $("#event-form");
+    if (form.dataset.eventType !== eventType) {
+      form.dataset.eventType = eventType;
+      state.pendingPayload = null;
+      state.pendingEventType = null;
+      switchEventType();
+    }
+  }
+  $$(".view").forEach(item => item.classList.toggle("active", item.id === "view-" + targetView));
+  $$(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === name));
+  $("#page-title").textContent = titles[name];
+  if (name === "events") loadEvents();
+  if (name === "batches") loadBatches();
+  if (name === "settings") loadSettings();
+  window.scrollTo({top:0, behavior:"smooth"});
+}
+
+function statusLabel(status) {
+  return `<span class="status-label ${status}">${statusNames[status] || status}</span>`;
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("pt-BR", {dateStyle:"short", timeStyle:"short"}).format(new Date(value));
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>'"]/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[char]));
+}
+
+async function loadHealth() {
+  try {
+    const health = await api("/health");
+    state.health = health;
+    $("#env-name").textContent = health.environment === "restricted" ? "Produção restrita" : "Produção";
+    $("#env-dot").className = `status-dot ${health.schema?.integrity === "ok" ? "ok" : "warn"}`;
+    const pill = $("#schema-pill");
+    pill.textContent = health.schema?.integrity === "ok" ? `XSD ${health.schema.layout_version} íntegro` : "Verificar XSD";
+    pill.className = `pill ${health.schema?.integrity === "ok" ? "ok" : "warn"}`;
+    setReady("schema", health.schema?.integrity === "ok");
+    setReady("certificate", health.certificate_loaded);
+    const certificateDetail = $("#certificate-detail");
+    if (certificateDetail) {
+      if (health.certificate_loaded) certificateDetail.textContent = "Arquivo e senha validados; pronto para assinar.";
+      else if (!health.certificate_file_exists) certificateDetail.textContent = "O arquivo certificado.pfx não foi encontrado.";
+      else if (!health.certificate_password_configured) certificateDetail.textContent = "Arquivo encontrado; falta preencher REINF_PFX_PASSWORD no .env.";
+      else certificateDetail.textContent = `Não foi possível abrir o PFX: ${health.certificate_error || "verifique a senha"}`;
+    }
+    const environmentSelect = $('#event-form select[name="environment"]');
+    if (environmentSelect) {
+      const currentValue = health.environment === "production" ? "1" : "2";
+      environmentSelect.value = currentValue;
+      [...environmentSelect.options].forEach(option => option.hidden = option.value !== currentValue);
+    }
+  } catch (error) { toast(`Falha ao consultar a API: ${error.message}`, true); }
+}
+
+function setReady(key, ready) {
+  const item = $(`[data-ready="${key}"]`);
+  if (!item) return;
+  item.classList.toggle("ready", Boolean(ready));
+  $("span", item).textContent = ready ? "✓" : "•";
+}
+
+async function loadEvents() {
+  const params = new URLSearchParams();
+  const type = $("#event-filter-type")?.value;
+  const status = $("#event-filter-status")?.value;
+  const period = $("#event-filter-period")?.value;
+  if (type) params.set("event_type", type);
+  if (status) params.set("status", status);
+  if (period) params.set("period", period);
+  try {
+    state.events = await api(`/api/v1/events?${params}`);
+    renderEvents();
+  } catch (error) { toast(`Não foi possível carregar eventos: ${error.message}`, true); }
+}
+
+async function loadAllEvents() {
+  try {
+    state.allEvents = await api("/api/v1/events?limit=500");
+    renderDashboard();
+  } catch (error) { toast(`Não foi possível atualizar o resumo: ${error.message}`, true); }
+}
+
+function renderDashboard() {
+  const events = state.allEvents;
+  $("#stat-events").textContent = events.length;
+  $("#stat-signed").textContent = events.filter(item => item.status === "signed").length;
+  $("#stat-accepted").textContent = events.filter(item => item.status === "accepted").length;
+  $("#stat-processing").textContent = state.batches.filter(item => ["submitted","processing","queued"].includes(item.status)).length;
+  setReady("event", events.some(item => item.status === "signed"));
+  setReady("r1000", events.some(item => item.event_type === "R-1000" && item.status === "accepted"));
+  const body = $("#recent-events");
+  const recent = events.slice(0, 6);
+  body.innerHTML = recent.length ? recent.map(item => `<tr><td><strong>${item.event_type}</strong><br><code>${escapeHtml(item.event_xml_id)}</code></td><td>${item.period}</td><td>${escapeHtml(item.external_id || item.taxpayer_number)}</td><td>${statusLabel(item.status)}</td><td>${formatDate(item.created_at)}</td></tr>`).join("") : `<tr><td colspan="5" class="empty">Nenhum evento cadastrado.</td></tr>`;
+}
+
+function renderEvents() {
+  const body = $("#events-table");
+  if (!body) return;
+  const onlyNew = $("#event-filter-status")?.value === "generated";
+  $("#event-filter-summary").textContent = `${state.events.length} evento(s) encontrado(s)`;
+  $("#select-all-events").checked = false;
+  body.innerHTML = state.events.length ? state.events.map(item => {
+    const selectable = ["generated", "signed"].includes(item.status);
+    return `<tr><td><input type="checkbox" class="event-check" value="${item.id}" ${selectable ? "" : "disabled"}></td><td><strong>${item.event_type}</strong><br><small>${escapeHtml(item.external_id || item.event_xml_id)}</small></td><td>${item.period}</td><td>${escapeHtml(item.taxpayer_number)}</td><td>${statusLabel(item.status)}${item.error_message ? `<br><small class="error-text">${escapeHtml(item.error_message)}</small>` : ""}</td><td><a class="link-button" target="_blank" href="/api/v1/events/${item.id}/xml?signed=${item.status !== "generated"}">Abrir XML</a></td></tr>`;
+  }).join("") : `<tr><td colspan="6" class="empty">${onlyNew ? "Nenhum evento novo aguardando assinatura." : "Nenhum evento encontrado com esses filtros."}</td></tr>`;
+}
+
+function filteredBatches() {
+  const type = $("#batch-filter-type")?.value;
+  const status = $("#batch-filter-status")?.value;
+  const period = $("#batch-filter-period")?.value;
+  const receipt = $("#batch-filter-receipt")?.value;
+  return state.batches.filter(item => {
+    const events = item.events || [];
+    const hasReceipt = events.some(event => event.receipt_number);
+    return (!type || events.some(event => event.event_type === type))
+      && (!status || item.status === status)
+      && (!period || events.some(event => event.period === period))
+      && (!receipt || (receipt === "with" ? hasReceipt : !hasReceipt));
+  });
+}
+
+function renderBatches() {
+  const body = $("#batches-table");
+  if (!body) return;
+  const batches = filteredBatches();
+  $("#batch-filter-summary").textContent = `${batches.length} lote(s) encontrado(s)`;
+  body.innerHTML = batches.length ? batches.map(item => {
+    const actionable = ["queued", "submitted", "processing"].includes(item.status);
+    const label = item.status === "queued" ? "Transmitir lote" : "Consultar retorno";
+    const transmit = actionable ? `<button class="btn primary batch-transmit" data-batch-id="${item.id}" data-environment="${item.environment}">${label}</button>` : "";
+    const details = `<button class="btn secondary batch-details" data-batch-id="${item.id}">Ver detalhes</button>`;
+    const action = `<div class="inline-actions batch-actions">${details}${transmit}</div>`;
+    const events = item.events || [];
+    const types = [...new Set(events.map(event => event.event_type))];
+    const periods = [...new Set(events.map(event => event.period))];
+    const receipts = events.filter(event => event.receipt_number);
+    const eventTypes = types.length ? `<div class="event-type-list">${types.map(type => `<span class="event-type-chip">${escapeHtml(type)}</span>`).join("")}</div>` : "—";
+    const receiptSummary = receipts.length ? (events.length === 1 ? `<div class="receipt-summary"><span><code>${escapeHtml(receipts[0].receipt_number)}</code>${statusLabel(receipts[0].receipt_status || "active")}</span></div>` : `<div class="receipt-compact"><strong>${receipts.length} de ${events.length} recibos emitidos</strong><button type="button" class="link-button batch-details" data-batch-id="${item.id}">Ver recibos</button></div>`) : `<span class="muted">Ainda não emitido</span>`;
+    return `<tr><td><code>${item.id.slice(0,8)}</code><br><small>${item.environment === 2 ? "Restrita" : "Produção"} · ${formatDate(item.created_at)}</small></td><td>${eventTypes}</td><td class="batch-periods">${periods.map(escapeHtml).join("<br>") || "—"}</td><td>${statusLabel(item.status)}</td><td>${receiptSummary}</td><td>${escapeHtml(item.protocol || "—")}</td><td>${action}</td></tr>`;
+  }).join("") : `<tr><td colspan="7" class="empty">Nenhum lote encontrado com esses filtros.</td></tr>`;
+  $$(".batch-transmit", body).forEach(button => button.addEventListener("click", () => transmitBatch(button)));
+  $$(".batch-details", body).forEach(button => button.addEventListener("click", () => openBatchDetails(button.dataset.batchId)));
+}
+
+async function loadBatches() {
+  try {
+    state.batches = await api("/api/v1/batches");
+    renderBatches();
+    renderDashboard();
+  } catch (error) { toast(`Não foi possível carregar lotes: ${error.message}`, true); }
+}
+
+
+async function exportBatches() {
+  const button = $("#export-batches");
+  const params = new URLSearchParams();
+  const type = $("#batch-filter-type").value;
+  const status = $("#batch-filter-status").value;
+  const period = $("#batch-filter-period").value;
+  const receipt = $("#batch-filter-receipt").value;
+  if (type) params.set("event_type", type);
+  if (status) params.set("status", status);
+  if (period) params.set("period", period);
+  if (receipt) params.set("receipt", receipt);
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Gerando Excel…";
+  try {
+    const response = await fetch(`/api/v1/exports/batches.xlsx?${params}`, {headers: state.csrf ? {"X-CSRF-Token": state.csrf} : {}});
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.detail || `HTTP ${response.status}`);
+    }
+    const blob = await response.blob();
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = `efd-reinf-lotes-recibos-${new Date().toISOString().slice(0,10)}.xlsx`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(href);
+    toast("Planilha Excel exportada com os filtros atuais.");
+  } catch (error) {
+    toast(`Exportação: ${error.message}`, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
+
+async function openBatchDetails(batchId) {
+  const dialog = $("#batch-detail-dialog");
+  const summary = $("#batch-detail-summary");
+  const events = $("#batch-detail-events");
+  const actions = $("#batch-xml-actions");
+  summary.innerHTML = `<div class="detail-loading">Carregando retorno…</div>`;
+  events.innerHTML = "";
+  actions.innerHTML = "";
+  $("#batch-xml-panel").classList.add("hidden");
+  dialog.showModal();
+  try {
+    const detail = await api(`/api/v1/batches/${batchId}/details`);
+    $("#batch-detail-title").textContent = `Lote ${detail.id.slice(0,8)}`;
+    summary.innerHTML = `
+      <div><small>Ambiente</small><strong>${detail.environment === 2 ? "Produção restrita" : "Produção"}</strong></div>
+      <div><small>Status do lote</small>${statusLabel(detail.status)}</div>
+      <div><small>Protocolo</small><strong class="copy-value">${escapeHtml(detail.protocol || "Ainda não emitido")}</strong></div>
+      <div><small>Atualizado em</small><strong>${formatDate(detail.updated_at)}</strong></div>`;
+    events.innerHTML = detail.events.length ? detail.events.map(event => {
+      const receipts = event.receipts.length
+        ? event.receipts.map(receipt => `<div class="receipt-row"><span><small>Recibo</small><strong class="copy-value">${escapeHtml(receipt.receipt_number)}</strong></span><span><small>Situação</small>${statusLabel(receipt.status)}</span><span><small>Recebido em</small><strong>${formatDate(receipt.received_at)}</strong></span></div>`).join("")
+        : `<p class="muted">Nenhum recibo emitido para este evento.</p>`;
+      const occurrence = event.error_message
+        ? `<div class="occurrence error"><strong>Ocorrência ${escapeHtml(event.error_code || "")}</strong><p>${escapeHtml(event.error_message)}</p></div>`
+        : `<div class="occurrence success"><strong>Nenhuma ocorrência de erro</strong><p>O evento foi processado sem rejeições.</p></div>`;
+      return `<article class="batch-event-detail"><div class="batch-event-head"><div><strong>${escapeHtml(event.event_type)} · ${escapeHtml(event.period)}</strong><code>${escapeHtml(event.event_xml_id)}</code></div>${statusLabel(event.status)}</div>${receipts}${occurrence}</article>`;
+    }).join("") : `<p class="muted">Nenhum evento associado ao lote.</p>`;
+    const buttons = [];
+    if (detail.request_xml_available) buttons.push(xmlActionButton(batchId, "request", "XML enviado"));
+    if (detail.response_xml_available) buttons.push(xmlActionButton(batchId, "response", "XML de retorno"));
+    actions.innerHTML = buttons.join("");
+    $$(".batch-xml-view", actions).forEach(button => button.addEventListener("click", () => showBatchXml(batchId, button.dataset.kind)));
+  } catch (error) {
+    summary.innerHTML = `<div class="result-box error">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+function xmlActionButton(batchId, kind, label) {
+  const href = `/api/v1/batches/${batchId}/xml?kind=${kind}`;
+  return `<div class="xml-action"><button type="button" class="btn secondary batch-xml-view" data-kind="${kind}">Visualizar ${label}</button><a class="link-button" href="${href}&download=true">Baixar</a></div>`;
+}
+
+async function showBatchXml(batchId, kind) {
+  const panel = $("#batch-xml-panel");
+  const preview = $("#batch-xml-preview");
+  panel.classList.remove("hidden");
+  $("#batch-xml-title").textContent = kind === "request" ? "XML enviado à Receita" : "XML de retorno da Receita";
+  preview.textContent = "Carregando XML…";
+  try {
+    preview.textContent = await api(`/api/v1/batches/${batchId}/xml?kind=${kind}`);
+  } catch (error) {
+    preview.textContent = `Não foi possível carregar o XML: ${error.message}`;
+  }
+}
+
+async function transmitBatch(button) {
+  const environment = button.dataset.environment === "2" ? "restricted" : "production";
+  const environmentLabel = environment === "restricted" ? "PRODUÇÃO RESTRITA" : "PRODUÇÃO";
+  const message = `Confirma a transmissão deste lote para ${environmentLabel}?`;
+  if (!window.confirm(message)) return;
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Processando…";
+  try {
+    const result = await api(`/api/v1/batches/${button.dataset.batchId}/transmit`, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({confirmation:environment})
+    });
+    toast(result.status === "processed" ? "Lote processado pela Receita." : `Lote: ${statusNames[result.status] || result.status}.`);
+    await Promise.all([loadBatches(), loadEvents(), loadAllEvents()]);
+  } catch (error) {
+    toast(`Transmissão: ${error.message}`, true);
+    await Promise.all([loadBatches(), loadEvents(), loadAllEvents()]);
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
+function input(label, field, type="text", extra="", condition="") {
+  const required = /\brequired\b/.test(extra);
+  const marker = required ? ' <em class="required-marker" aria-hidden="true">*</em>' : "";
+  const hint = condition ? '<small class="field-condition">' + condition + '</small>' : "";
+  return '<label><span class="field-caption">' + label + marker + '</span>' + hint + '<input data-field="' + field + '" type="' + type + '" ' + extra + '></label>';
+}
+
+function paymentFields(type) {
+  const common = input("Identificador do pagamento", "payment_id", "text", 'placeholder="PGTO-001"') + input("Natureza do rendimento", "nature_code", "text", 'required minlength="5" maxlength="5" pattern="[0-9]{5}" inputmode="numeric" placeholder="10002"') + input("Data do pagamento", "payment_date", "date", "required") + input("Valor bruto", "gross_amount", "number", 'step="0.01" min="0"');
+  if (type === "R-4010") return common + input("Rendimento tributável", "taxable_amount", "number", 'step="0.01" min="0"', "Obrigatório quando houver IR retido") + input("IR retido", "income_tax_amount", "number", 'step="0.01" min="0"') + input("Competência folha", "payroll_competence", "month") + '<label><span class="field-caption">13º salário</span><select data-field="thirteenth_salary"><option value="">Não</option><option value="S">Sim</option></select></label>' + input("Data escrituração", "accounting_date", "date") + input("Observação", "observation");
+  return common + input("Base IR", "income_tax_base", "number", 'step="0.01" min="0"') + input("IR retido", "income_tax_amount", "number", 'step="0.01" min="0"') + input("Base CSLL", "csll_base", "number", 'step="0.01" min="0"') + input("CSLL", "csll_amount", "number", 'step="0.01" min="0"') + input("Base Cofins", "cofins_base", "number", 'step="0.01" min="0"') + input("Cofins", "cofins_amount", "number", 'step="0.01" min="0"') + input("Base PIS/Pasep", "pis_pasep_base", "number", 'step="0.01" min="0"') + input("PIS/Pasep", "pis_pasep_amount", "number", 'step="0.01" min="0"') + input("Data escrituração", "accounting_date", "date") + input("Observação", "observation");
+}
+
+function syncPaymentRequirements(card) {
+  const taxable = $('[data-field="taxable_amount"]', card);
+  const incomeTax = $('[data-field="income_tax_amount"]', card);
+  if (taxable && incomeTax) setRequired(taxable, Boolean(incomeTax.value.trim()));
+}
+
+function addPayment(values={}) {
+  const fragment = $("#payment-template").content.cloneNode(true);
+  const card = $(".payment-card", fragment);
+  $(".payment-fields", card).innerHTML = paymentFields(currentEventType());
+  card.setAttribute("role", "group");
+  $("#payments").append(card);
+  Object.entries(values).forEach(([key,value]) => { const element = $('[data-field="' + key + '"]', card); if (element) element.value = value; });
+  const incomeTax = $('[data-field="income_tax_amount"]', card);
+  if (incomeTax && $('[data-field="taxable_amount"]', card)) incomeTax.addEventListener("input", () => syncPaymentRequirements(card));
+  syncPaymentRequirements(card);
+  $(".remove-payment", card).addEventListener("click", () => { card.remove(); renumberPayments(); });
+  renumberPayments();
+}
+
+function renumberPayments() {
+  $$(".payment-card", $("#payments")).forEach((card,index) => {
+    $(".payment-number", card).textContent = index + 1;
+    card.setAttribute("aria-label", "Pagamento " + (index + 1));
+    $(".remove-payment", card).setAttribute("aria-label", "Remover pagamento " + (index + 1));
+  });
+}
+function currentEventType() { return $("#event-form").dataset.eventType; }
+
+function parseJson(text, label) {
+  if (!text.trim()) return {};
+  try { return JSON.parse(text); } catch { throw new Error(`${label}: JSON inválido.`); }
+}
+
+function syncEventRequirements() {
+  const form = $("#event-form");
+  setRequired(form.elements.previous_receipt, form.elements.rectification.value === "2");
+  setRequired(form.elements.beneficiary_document, !form.elements.beneficiary_name.value.trim());
+}
+
+function buildEventPayload() {
+  const form = $("#event-form");
+  syncEventRequirements();
+  $$(".payment-card", $("#payments")).forEach(syncPaymentRequirements);
+  if (!validateForm(form)) throw new Error("Preencha os campos obrigatórios destacados.");
+  const data = new FormData(form);
+  const type = currentEventType();
+  const payload = {
+    external_id: clean(data.get("external_id")),
+    identity: {environment:Number(data.get("environment")),period:data.get("period"),rectification:Number(data.get("rectification")),previous_receipt:clean(data.get("previous_receipt"))},
+    contributor: {registration_type:Number(data.get("contributor_type")),registration_number:data.get("contributor_number").replace(/\W/g,"").toUpperCase(),legal_nature:clean(data.get("legal_nature"))},
+    establishment: {registration_type:Number(data.get("establishment_type")),registration_number:data.get("establishment_number").replace(/\W/g,"").toUpperCase()},
+    beneficiary_name: clean(data.get("beneficiary_name")),additional_event_id:clean(data.get("additional_event_id")),payments:[]
+  };
+  const document = data.get("beneficiary_document").replace(/\W/g,"").toUpperCase();
+  if (type === "R-4010") payload.beneficiary_cpf = clean(document);
+  else { payload.beneficiary_cnpj = clean(document); payload.exempt_or_immune = clean(data.get("exempt_or_immune")) ? Number(data.get("exempt_or_immune")) : undefined; }
+  $$(".payment-card", $("#payments")).forEach((card,index) => {
+    const payment = {};
+    $$('[data-field]', card).forEach(element => { const value = clean(element.value); if (value !== undefined) payment[element.dataset.field] = value; });
+    Object.assign(payment, parseJson($(".payment-advanced-json", card).value, `Pagamento ${index+1}`));
+    payload.payments.push(payment);
+  });
+  Object.assign(payload, parseJson(data.get("event_advanced_json") || "", "Dados avançados do evento"));
+  return JSON.parse(JSON.stringify(payload, (_, value) => value === undefined ? undefined : value));
+}
+
+function reviewPayload() {
+  try {
+    state.pendingPayload = buildEventPayload();
+    state.pendingEventType = currentEventType();
+    $("#payload-preview").textContent = JSON.stringify(state.pendingPayload, null, 2);
+    $("#review-dialog").showModal();
+  } catch (error) { toast(error.message, true); }
+}
+
+async function createPendingEvent() {
+  if (!state.pendingPayload) return;
+  const type = (state.pendingEventType || currentEventType()).toLowerCase().replace("-","");
+  try {
+    const result = await api(`/api/v1/events/${type}`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state.pendingPayload)});
+    $("#review-dialog").close();
+    toast(`${result.event_type} validado e XML gerado.`);
+    await Promise.all([loadEvents(), loadAllEvents()]);
+    showView("events");
+  } catch (error) { toast(`Não foi possível gerar o evento: ${error.message}`, true); }
+}
+
+async function runPreflight(event) {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget);
+  const number = data.get("registration_number").replace(/\W/g,"").toUpperCase();
+  const payload = {registration_type:number.length === 11 ? 2 : 1,registration_number:number,period:data.get("period")};
+  try {
+    const result = await api("/api/v1/preflight/r1000", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const box = $("#preflight-result"); box.classList.remove("hidden","error"); box.classList.add(result.active ? "success" : "error");
+    box.textContent = result.active ? `R-1000 ativo. Vigência: ${result.valid_from || "início não informado"} até ${result.valid_to || "sem término"}. Recibo: ${result.receipt_number || "não retornado"}.` : `R-1000 não está ativo para ${result.period}. Retorno: ${result.response_description || result.status}.`;
+    const badge=$("#preflight-badge"); badge.textContent=result.active?"Ativo":"Verificar"; badge.className=`badge ${result.active?"ok":"error"}`; setReady("r1000",result.active);
+  } catch (error) { const box=$("#preflight-result");box.className="result-box error";box.textContent=error.message;toast(`Consulta R-1000: ${error.message}`,true); }
+}
+
+function selectedEventIds() { return $$(".event-check:checked").map(item => item.value); }
+async function signSelected() { const ids=selectedEventIds(); const signable=state.events.filter(item=>ids.includes(item.id)&&item.status==="generated"); if(!signable.length)return toast("Selecione eventos novos, aguardando assinatura.",true); if(signable.length!==ids.length)return toast("Para assinar, selecione somente eventos com status Aguardando assinatura.",true); for(const item of signable){try{await api(`/api/v1/events/${item.id}/sign`,{method:"POST"});}catch(error){toast(`Assinatura interrompida: ${error.message}`,true);return;}} toast(`${ids.length} evento(s) assinado(s).`);await Promise.all([loadEvents(),loadAllEvents()]); }
+async function batchSelected() { const ids=selectedEventIds(); const batchable=state.events.filter(item=>ids.includes(item.id)&&item.status==="signed"); if(!batchable.length)return toast("Selecione eventos assinados.",true); if(batchable.length!==ids.length)return toast("Para criar o lote, selecione somente eventos assinados.",true); try{await api("/api/v1/batches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({event_ids:ids})});toast("Lote criado. Use Transmitir lote para enviar à Receita.");await Promise.all([loadEvents(),loadAllEvents(),loadBatches()]);showView("batches");}catch(error){toast(`Não foi possível criar o lote: ${error.message}`,true);} }
+
+async function importWorkbook(event) {
+  event.preventDefault(); const file=$("#import-file").files[0]; if(!file)return;
+  const form=new FormData();form.append("file",file);
+  try{const result=await api("/api/v1/import/events",{method:"POST",body:form});const box=$("#import-result");box.className=`result-box ${result.failed?"error":"success"}`;box.textContent=`Eventos importados: ${result.imported}. Falhas: ${result.failed}. Nenhum lote foi transmitido.`+(result.errors?.length?`\n${result.errors.map(item=>`Linha ${item.row||"?"}: ${item.message}`).join("\n")}`:"");await Promise.all([loadEvents(),loadAllEvents()]);}catch(error){const box=$("#import-result");box.className="result-box error";box.textContent=error.message;}
+}
+
+
+const r1000EfrLegalNatures = new Set(["1015","1023","1031","1040","1058","1066","1074","1082","1163","1171","1180","1317","1325","1333"]);
+
+function switchR1000Operation() {
+  const form = $("#r1000-form");
+  const operation = form.elements.operation.value;
+  const deletion = operation === "deletion";
+  $("#r1000-registration-fields").classList.toggle("hidden", deletion);
+  $("#r1000-new-validity").classList.toggle("hidden", operation !== "alteration");
+  syncR1000Requirements();
+}
+
+function switchR1000EFR() {
+  const form = $("#r1000-form");
+  const linked = form.elements.operation.value !== "deletion" && form.elements.efr_indicator.value === "N";
+  $("#r1000-efr-cnpj").classList.toggle("hidden", !linked);
+  form.elements.efr_cnpj.disabled = !linked;
+  setRequired(form.elements.efr_cnpj, linked);
+}
+
+function syncR1000Requirements() {
+  const form = $("#r1000-form");
+  const operation = form.elements.operation.value;
+  const registrationRequired = operation !== "deletion";
+  const isCpf = form.elements.contributor_type.value === "2";
+  $$("[data-r1000-required]", form).forEach(element => setRequired(element, registrationRequired));
+  $("#r1000-legal-situation-label").classList.toggle("hidden", isCpf);
+  $("#r1000-legal-nature-label").classList.toggle("hidden", isCpf);
+  $("#r1000-efr-indicator-label").classList.toggle("hidden", isCpf);
+  form.elements.legal_entity_situation.disabled = !registrationRequired || isCpf;
+  form.elements.legal_nature.disabled = !registrationRequired || isCpf;
+  form.elements.efr_indicator.disabled = !registrationRequired || isCpf;
+  setRequired(form.elements.legal_entity_situation, registrationRequired && !isCpf);
+  setRequired(form.elements.legal_nature, registrationRequired && !isCpf && form.elements.tax_classification.value === "85");
+  const needsEfr = registrationRequired && !isCpf && r1000EfrLegalNatures.has(form.elements.legal_nature.value.trim());
+  if (!needsEfr && form.elements.efr_indicator.value) form.elements.efr_indicator.value = "";
+  setRequired(form.elements.efr_indicator, needsEfr);
+  const hasPhone = Boolean(form.elements.contact_mobile.value.trim() || form.elements.contact_landline.value.trim());
+  setRequired(form.elements.contact_mobile, registrationRequired && !hasPhone);
+  setRequired(form.elements.contact_landline, registrationRequired && !hasPhone);
+  setRequired(form.elements.new_validity_start, operation === "alteration" && Boolean(form.elements.new_validity_end.value));
+  switchR1000EFR();
+}
+
+function switchR1000Contributor() {
+  const form = $("#r1000-form");
+  const isCpf = form.elements.contributor_type.value === "2";
+  const classification = form.elements.tax_classification;
+  if (isCpf && !["21", "22"].includes(classification.value)) classification.value = "21";
+  if (!isCpf && ["21", "22"].includes(classification.value)) classification.value = "99";
+  form.elements.contributor_number.placeholder = isCpf ? "00000000000" : "00000000";
+  syncR1000Requirements();
+}
+
+function buildR1000Payload() {
+  const form = $("#r1000-form");
+  syncR1000Requirements();
+  if (!validateForm(form)) throw new Error("Preencha os campos obrigatórios destacados do R-1000.");
+  const data = new FormData(form);
+  const number = data.get("contributor_number").replace(/\W/g, "").toUpperCase();
+  const operation = data.get("operation");
+  const environment = state.health?.environment === "production" ? 1 : 2;
+  const payload = {
+    external_id: clean(data.get("external_id")),
+    identity: {environment, period:data.get("validity_start")},
+    contributor: {registration_type:Number(data.get("contributor_type")), registration_number:number, legal_nature:clean(data.get("legal_nature"))},
+    operation,
+    validity: {start:data.get("validity_start"), end:clean(data.get("validity_end"))}
+  };
+  if (operation !== "deletion") {
+    const mobile = clean(data.get("contact_mobile")?.replace(/\D/g, ""));
+    const landline = clean(data.get("contact_landline")?.replace(/\D/g, ""));
+    if (!mobile && !landline) throw new Error("Informe o celular ou o telefone fixo do contato.");
+    const registration = {
+      tax_classification:data.get("tax_classification"),
+      accounting_required:Number(data.get("accounting_required")),
+      payroll_tax_exemption:Number(data.get("payroll_tax_exemption")),
+      international_fine_exemption:Number(data.get("international_fine_exemption")),
+      contact:{name:data.get("contact_name"),cpf:data.get("contact_cpf").replace(/\D/g, ""),mobile,landline,email:clean(data.get("contact_email"))}
+    };
+    if (Number(data.get("contributor_type")) === 1) registration.legal_entity_situation = Number(data.get("legal_entity_situation"));
+    const efrIndicator = clean(data.get("efr_indicator"));
+    if (efrIndicator) registration.efr = {is_efr:efrIndicator, efr_cnpj:efrIndicator === "N" ? clean(data.get("efr_cnpj")?.replace(/\W/g, "").toUpperCase()) : undefined};
+    Object.assign(registration, parseJson(data.get("registration_advanced_json") || "", "Campos especiais do R-1000"));
+    payload.registration = registration;
+    if (operation === "alteration" && clean(data.get("new_validity_start"))) {
+      payload.new_validity = {start:data.get("new_validity_start"),end:clean(data.get("new_validity_end"))};
+    }
+  }
+  return JSON.parse(JSON.stringify(payload, (_, value) => value === undefined ? undefined : value));
+}
+
+async function createR1000(event) {
+  event.preventDefault();
+  try {
+    const payload = buildR1000Payload();
+    const result = await api("/api/v1/events/r1000", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    toast("R-1000 validado e criado. Assine-o na tela Eventos e XMLs.");
+    await Promise.all([loadEvents(), loadAllEvents()]);
+    showView("events");
+  } catch (error) { toast(`R-1000: ${error.message}`, true); }
+}
+
+function syncClosingRequirements() {
+  const form = $("#closing-form");
+  const responsibleFields = ["responsible_name","responsible_cpf","responsible_phone","responsible_email"].map(name => form.elements[name]);
+  const hasResponsibleData = responsibleFields.some(control => control.value.trim());
+  setRequired(form.elements.responsible_name, hasResponsibleData);
+  setRequired(form.elements.responsible_cpf, hasResponsibleData);
+}
+
+async function createClosing(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  syncClosingRequirements();
+  if (!validateForm(form)) {
+    toast("Preencha os campos obrigatórios destacados do R-4099.", true);
+    return;
+  }
+  const data = new FormData(form);
+  const responsibleName = clean(data.get("responsible_name"));
+  const contributorNumber = data.get("contributor_number").replace(/\W/g,"").toUpperCase();
+  const environment = state.health?.environment === "production" ? 1 : 2;
+  const payload = {external_id:clean(data.get("external_id")),identity:{environment,period:data.get("period")},contributor:{registration_type:contributorNumber.length===11?2:1,registration_number:contributorNumber},closing:data.get("closing")==="true"};
+  if (responsibleName) payload.responsible = {name:responsibleName,cpf:data.get("responsible_cpf").replace(/\W/g,""),phone:clean(data.get("responsible_phone")),email:clean(data.get("responsible_email"))};
+  try {
+    await api("/api/v1/events/r4099",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    toast("R-4099 validado e XML gerado.");
+    await Promise.all([loadEvents(),loadAllEvents()]);
+    showView("events");
+  } catch (error) { toast("R-4099: " + error.message, true); }
+}
+
+async function loadSettings() {
+  if (!state.auth) {
+    $("#settings-local").classList.remove("hidden");
+    $("#settings-auth").classList.add("hidden");
+    return;
+  }
+  $("#settings-local").classList.add("hidden");
+  $("#settings-auth").classList.remove("hidden");
+  $("#settings-company-name").textContent = state.auth.company.name;
+  $("#settings-company-registration").textContent = `Inscrição: ${state.auth.company.registration_number || "não informada"}`;
+  $("#settings-company-role").textContent = `Sua permissão: ${state.auth.company.role}`;
+  const certificate = state.auth.certificate || {};
+  $("#settings-certificate-status").textContent = certificate.configured ? "Configurado" : "Não configurado";
+  $("#settings-certificate-detail").textContent = certificate.configured ? `${certificate.subject} · validade ${formatDate(certificate.expires_at)}` : "Envie o PFX; o arquivo e a senha serão cifrados no servidor.";
+  const isAdmin = state.auth.company.role === "admin";
+  $("#settings-admin").classList.toggle("hidden", !isAdmin);
+  if (!isAdmin) return;
+  try {
+    const [users, audit] = await Promise.all([api("/api/v1/admin/users"), api("/api/v1/admin/audit?limit=100")]);
+    $("#settings-users").innerHTML = users.map(item => `<tr><td><strong>${escapeHtml(item.full_name)}</strong><br><small>${escapeHtml(item.email)}</small></td><td>${escapeHtml(item.role)}</td><td>${item.active ? "Ativo" : "Bloqueado"}</td><td>${formatDate(item.last_login_at)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">Nenhum usuário.</td></tr>`;
+    $("#settings-audit").innerHTML = audit.map(item => `<tr><td>${formatDate(item.created_at)}</td><td>${escapeHtml(item.action)}</td><td>${escapeHtml(item.result)}</td><td><code>${escapeHtml(item.user_id ? item.user_id.slice(0,8) : "sistema")}</code></td><td>${escapeHtml(item.ip_address || "—")}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Nenhum registro.</td></tr>`;
+  } catch (error) { toast(`Administração: ${error.message}`, true); }
+}
+
+async function addCompany(event) {
+  event.preventDefault();
+  const payload = Object.fromEntries(new FormData(event.currentTarget));
+  try { await api("/api/v1/admin/companies", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)}); location.reload(); }
+  catch (error) { toast(`Empresa: ${error.message}`, true); }
+}
+
+async function addUser(event) {
+  event.preventDefault();
+  const payload = Object.fromEntries(new FormData(event.currentTarget));
+  try { await api("/api/v1/admin/users", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)}); event.currentTarget.reset(); toast("Usuário adicionado à empresa."); await loadSettings(); }
+  catch (error) { toast(`Usuário: ${error.message}`, true); }
+}
+
+async function uploadCertificate(event) {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  try { await api("/api/v1/admin/certificate", {method:"POST", body:form}); event.currentTarget.reset(); state.auth = await api("/api/v1/auth/me"); state.csrf = state.auth.csrf_token; toast("Certificado validado e guardado com criptografia."); await loadSettings(); }
+  catch (error) { toast(`Certificado: ${error.message}`, true); }
+}
+
+function switchEventType() {
+  const form = $("#event-form");
+  const type = currentEventType();
+  const physical = type === "R-4010";
+  $("#event-screen-code").textContent = type;
+  $("#event-screen-title").textContent = physical ? "Pagamento ou crédito a beneficiário pessoa física" : "Pagamento ou crédito a beneficiário pessoa jurídica";
+  $("#event-screen-description").textContent = physical ? "Informe os rendimentos pagos ou creditados à pessoa física." : "Informe os rendimentos pagos ou creditados à pessoa jurídica.";
+  $("#beneficiary-info").textContent = physical ? "Para residentes no Brasil, informe o CPF do beneficiário. Para residente no exterior, informe o nome." : "Para residentes no Brasil, informe o CNPJ do beneficiário. Para residente no exterior, informe o nome.";
+  $("#payments-requirement").textContent = physical ? "Natureza e data são obrigatórias em cada pagamento. Informe ao menos um pagamento ou plano de saúde." : "É obrigatório informar ao menos um pagamento; natureza e data também são obrigatórias.";
+  const beneficiaryInput = form.elements.beneficiary_document;
+  $("#beneficiary-document-text").textContent = physical ? "CPF do beneficiário" : "CNPJ do beneficiário";
+  beneficiaryInput.value = "";
+  form.elements.beneficiary_name.value = "";
+  beneficiaryInput.placeholder = physical ? "00000000000" : "00000000000000";
+  beneficiaryInput.removeAttribute("minlength");
+  beneficiaryInput.removeAttribute("maxlength");
+  beneficiaryInput.minLength = physical ? 11 : 14;
+  beneficiaryInput.maxLength = physical ? 11 : 14;
+  beneficiaryInput.pattern = physical ? "[0-9]{11}" : "[0-9A-Za-z]{14}";
+  beneficiaryInput.inputMode = physical ? "numeric" : "text";
+  $("#exempt-field").classList.toggle("hidden", physical);
+  $("#payments").innerHTML = "";
+  form.classList.remove("was-validated");
+  addPayment();
+  syncEventRequirements();
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  await loadAuth();
+  $$("[data-view]").forEach(item=>item.addEventListener("click",()=>showView(item.dataset.view)));
+  $$("[data-go]").forEach(item=>item.addEventListener("click",()=>showView(item.dataset.go)));
+
+
+  $("#add-payment").addEventListener("click",()=>addPayment());
+  const eventForm = $("#event-form");
+  eventForm.elements.rectification.addEventListener("change", syncEventRequirements);
+  eventForm.elements.beneficiary_document.addEventListener("input", syncEventRequirements);
+  eventForm.elements.beneficiary_name.addEventListener("input", syncEventRequirements);
+  switchEventType();
+  $("#event-form").addEventListener("submit",event=>{event.preventDefault();reviewPayload();});
+  $("#preview-payload").addEventListener("click",reviewPayload); $("#confirm-create").addEventListener("click",createPendingEvent);
+  $$('[data-close-dialog]').forEach(item=>item.addEventListener("click",()=>$("#review-dialog").close()));
+  $$('[data-close-batch-dialog]').forEach(item=>item.addEventListener("click",()=>$("#batch-detail-dialog").close()));
+  $("#close-xml-preview").addEventListener("click",()=>$("#batch-xml-panel").classList.add("hidden"));
+  $("#preflight-form").addEventListener("submit",runPreflight); $("#company-form").addEventListener("submit",addCompany); $("#user-form").addEventListener("submit",addUser); $("#certificate-form").addEventListener("submit",uploadCertificate); $("#import-form").addEventListener("submit",importWorkbook); $("#closing-form").addEventListener("submit",createClosing);
+  ["responsible_name","responsible_cpf","responsible_phone","responsible_email"].forEach(name => $("#closing-form").elements[name].addEventListener("input", syncClosingRequirements));
+  syncClosingRequirements();
+  const r1000Form = $("#r1000-form");
+  r1000Form.addEventListener("submit", createR1000);
+  r1000Form.elements.operation.addEventListener("change", switchR1000Operation);
+  r1000Form.elements.contributor_type.addEventListener("change", switchR1000Contributor);
+  r1000Form.elements.efr_indicator.addEventListener("change", switchR1000EFR);
+  r1000Form.elements.tax_classification.addEventListener("change", syncR1000Requirements);
+  r1000Form.elements.legal_nature.addEventListener("input", syncR1000Requirements);
+  ["contact_mobile","contact_landline"].forEach(name => r1000Form.elements[name].addEventListener("input", syncR1000Requirements));
+  r1000Form.elements.new_validity_end.addEventListener("change", syncR1000Requirements);
+  $("#sign-selected").addEventListener("click",signSelected); $("#batch-selected").addEventListener("click",batchSelected); $("#select-all-events").addEventListener("change",event=>$$('.event-check:not(:disabled)').forEach(item=>item.checked=event.target.checked));
+  ["#event-filter-type","#event-filter-status","#event-filter-period"].forEach(selector=>$(selector).addEventListener("change",loadEvents));
+  $("#event-filter-new").addEventListener("click",()=>{$("#event-filter-type").value="";$("#event-filter-status").value="generated";$("#event-filter-period").value="";loadEvents();});
+  ["#batch-filter-type","#batch-filter-status","#batch-filter-period","#batch-filter-receipt"].forEach(selector=>$(selector).addEventListener("change",renderBatches));
+  $("#batch-filter-reset").addEventListener("click",()=>{$("#batch-filter-type").value="";$("#batch-filter-status").value="";$("#batch-filter-period").value="";$("#batch-filter-receipt").value="";renderBatches();});
+  $("#refresh-all").addEventListener("click",async()=>{await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches()]);toast("Dados atualizados.");}); $("#refresh-batches").addEventListener("click",loadBatches); $("#export-batches").addEventListener("click",exportBatches);
+  const now=new Date();const month=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;$('input[name="period"]',$("#event-form")).value=month;$('input[name="period"]',$("#preflight-form")).value=month;$('input[name="period"]',$("#closing-form")).value=month;$('#r1000-form input[name="validity_start"]').value=month;switchR1000Operation();switchR1000Contributor();switchR1000EFR();
+  await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches()]);
+});

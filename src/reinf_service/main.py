@@ -1,0 +1,627 @@
+from __future__ import annotations
+
+import time
+from contextlib import asynccontextmanager
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Annotated
+from uuid import UUID
+
+import httpx
+import uvicorn
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .api_schemas import (
+    BatchCreateRequest,
+    BatchResponse,
+    BatchTransmitRequest,
+    EventListResponse,
+    EventResponse,
+    ImportResult,
+    R1000PreflightRequest,
+    R1000PreflightResponse,
+    ReferenceLookupResponse,
+    RuleOverlayResponse,
+)
+from .auth import AuthTenantMiddleware
+from .auth import router as auth_router
+from .bulk_import import ImportFormatError, parse_import
+from .certificate_store import load_company_certificate
+from .config import settings
+from .db import Base, engine, get_session
+from .event_schemas import R4010Request, R4020Request, R4099Request
+from .excel_export import build_batches_workbook
+from .models import Batch, BatchEvent, BatchStatus, Event, EventStatus, Job, JobStatus, Receipt
+from .preflight import refresh_r1000_preflight
+from .r1000 import R1000Request
+from .reinf_client import ReinfClient
+from .rule_engine import get_rule_engine
+from .schema_catalog import SchemaReleaseUnavailable, get_schema_catalog
+from .services import (
+    WorkerService,
+    create_batch_record,
+    create_event,
+    get_batch,
+    lookup_reference_codes,
+)
+from .signing import A1Certificate, load_a1_certificate, sign_event_xml
+from .xsd_validation import validate_xml
+
+certificate: A1Certificate | None = None
+certificate_error: str | None = None
+SessionDep = Annotated[Session, Depends(get_session)]
+STATIC_DIR = Path(__file__).with_name("static")
+TEMPLATE_PATH = STATIC_DIR / "modelo-importacao-efd-reinf.xlsx"
+
+
+def require_local_request(request: Request) -> None:
+    """Remote fiscal details require authentication; legacy mode remains local-only."""
+    if settings.auth_enabled:
+        return
+    client_host = request.client.host if request.client else ""
+    if client_host not in {"127.0.0.1", "::1", "testclient"}:
+        raise HTTPException(
+            status_code=403,
+            detail="fiscal XML details are available only from the local computer",
+        )
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global certificate, certificate_error
+    Base.metadata.create_all(bind=engine)
+    certificate = None
+    certificate_error = None
+    if settings.pfx_path and not settings.auth_enabled:
+        try:
+            certificate = load_a1_certificate(settings.pfx_path, settings.pfx_password)
+        except (OSError, TypeError, ValueError) as exc:
+            certificate_error = str(exc)
+    yield
+
+
+app = FastAPI(
+    title="EFD-Reinf R-1000 e R-4000 API",
+    version="0.1.0",
+    description="Geração, assinatura, lote e acompanhamento de eventos EFD-Reinf.",
+    lifespan=lifespan,
+)
+
+app.add_middleware(AuthTenantMiddleware)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
+app.include_router(auth_router)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def to_event_response(event: Event) -> EventResponse:
+    return EventResponse(
+        id=event.id,
+        event_xml_id=event.event_xml_id,
+        event_type=event.event_type,
+        period=event.period,
+        status=event.status,
+        content_hash=event.content_hash,
+        created_at=event.created_at,
+    )
+
+
+def to_event_list_response(event: Event) -> EventListResponse:
+    return EventListResponse(
+        id=event.id,
+        external_id=event.external_id,
+        taxpayer_number=event.taxpayer_number,
+        event_xml_id=event.event_xml_id,
+        event_type=event.event_type,
+        period=event.period,
+        environment=event.environment,
+        status=event.status,
+        content_hash=event.content_hash,
+        error_code=event.error_code,
+        error_message=event.error_message,
+        created_at=event.created_at,
+    )
+
+
+def to_batch_response(batch) -> BatchResponse:
+    links = sorted(batch.events, key=lambda item: item.position)
+    event_summaries = []
+    for link in links:
+        event = link.event
+        receipts = sorted(event.receipts, key=lambda item: item.created_at, reverse=True)
+        latest_receipt = receipts[0] if receipts else None
+        event_summaries.append(
+            {
+                "id": event.id,
+                "event_xml_id": event.event_xml_id,
+                "event_type": event.event_type,
+                "period": event.period,
+                "status": event.status,
+                "receipt_number": latest_receipt.receipt_number if latest_receipt else None,
+                "receipt_status": latest_receipt.status if latest_receipt else None,
+            }
+        )
+    return BatchResponse(
+        id=batch.id,
+        taxpayer_number=batch.taxpayer_number,
+        environment=batch.environment,
+        status=batch.status,
+        protocol=batch.protocol,
+        event_ids=[item.event_id for item in links],
+        events=event_summaries,
+        created_at=batch.created_at,
+    )
+
+
+@app.get("/", include_in_schema=False)
+def web_interface() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/login", include_in_schema=False)
+def login_interface() -> FileResponse:
+    return FileResponse(STATIC_DIR / "login.html")
+
+
+def active_certificate(session: Session, request: Request) -> A1Certificate:
+    if settings.auth_enabled:
+        company = getattr(request.state, "company", None)
+        if company is None:
+            raise HTTPException(status_code=401, detail="authentication required")
+        try:
+            return load_company_certificate(session, company.id)
+        except (RuntimeError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if certificate is None:
+        raise HTTPException(status_code=503, detail="A1 certificate is not configured")
+    return certificate
+
+
+@app.get("/health")
+def health() -> dict:
+    schema = get_schema_catalog().verify(settings.environment)
+    return {
+        "status": "ok",
+        "environment": settings.environment,
+        "certificate_loaded": certificate is not None,
+        "certificate_configured": settings.pfx_path is not None,
+        "certificate_file_exists": bool(settings.pfx_path and settings.pfx_path.is_file()),
+        "certificate_password_configured": bool(settings.pfx_password),
+        "certificate_error": certificate_error,
+        "schema": schema,
+    }
+
+
+@app.get("/api/v1/import/template", include_in_schema=False)
+def download_import_template() -> FileResponse:
+    if not TEMPLATE_PATH.is_file():
+        raise HTTPException(status_code=404, detail="import template is not available")
+    return FileResponse(
+        TEMPLATE_PATH,
+        filename="modelo-importacao-efd-reinf.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@app.post("/api/v1/import/events", response_model=ImportResult)
+async def import_events(
+    session: SessionDep,
+    file: Annotated[UploadFile, File()],
+) -> ImportResult:
+    data = await file.read()
+    if len(data) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="file exceeds the 15 MB limit")
+    try:
+        records = parse_import(data, file.filename or "")
+    except ImportFormatError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    imported_ids = []
+    errors = []
+    models = {"R-4010": R4010Request, "R-4020": R4020Request}
+    for row_number, event_type, payload in records:
+        try:
+            request = models[event_type].model_validate(payload)
+            event = create_event(session, event_type, request, None)
+            imported_ids.append(event.id)
+        except (ValidationError, ValueError, SchemaReleaseUnavailable) as exc:
+            session.rollback()
+            errors.append(
+                {"row": row_number, "external_id": payload.get("external_id"), "message": str(exc)}
+            )
+    return ImportResult(
+        imported=len(imported_ids),
+        failed=len(errors),
+        event_ids=imported_ids,
+        errors=errors,
+    )
+
+
+@app.post("/api/v1/events/r1000", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
+def post_r1000(payload: R1000Request, session: SessionDep) -> EventResponse:
+    try:
+        return to_event_response(create_event(session, "R-1000", payload, None))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SchemaReleaseUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/events/r4010", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
+def post_r4010(payload: R4010Request, session: SessionDep) -> EventResponse:
+    try:
+        return to_event_response(create_event(session, "R-4010", payload, None))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SchemaReleaseUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/events/r4020", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
+def post_r4020(payload: R4020Request, session: SessionDep) -> EventResponse:
+    try:
+        return to_event_response(create_event(session, "R-4020", payload, None))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SchemaReleaseUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/events/r4099", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
+def post_r4099(payload: R4099Request, session: SessionDep) -> EventResponse:
+    try:
+        return to_event_response(create_event(session, "R-4099", payload, None))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SchemaReleaseUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/events", response_model=list[EventListResponse])
+def list_events(
+    session: SessionDep,
+    event_type: Annotated[str | None, Query(pattern=r"^R-(1000|4010|4020|4099)$")] = None,
+    event_status: Annotated[str | None, Query(alias="status")] = None,
+    period: Annotated[str | None, Query(pattern=r"^20[1-9][0-9]-(0[1-9]|1[0-2])$")] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[EventListResponse]:
+    query = select(Event)
+    if event_type:
+        query = query.where(Event.event_type == event_type)
+    if event_status:
+        query = query.where(Event.status == event_status)
+    if period:
+        query = query.where(Event.period == period)
+    rows = session.scalars(query.order_by(Event.created_at.desc()).limit(limit))
+    return [to_event_list_response(event) for event in rows]
+
+
+@app.get("/api/v1/events/{event_id}", response_model=EventResponse)
+def get_event(event_id: UUID, session: SessionDep) -> EventResponse:
+    event = session.get(Event, event_id)
+    if not event:
+        raise HTTPException(status_code=404, detail="event not found")
+    return to_event_response(event)
+
+
+@app.get("/api/v1/events/{event_id}/xml")
+def get_event_xml(
+    event_id: UUID,
+    session: SessionDep,
+    signed: bool = True,
+) -> Response:
+    event = session.get(Event, event_id)
+    if not event:
+        raise HTTPException(status_code=404, detail="event not found")
+    xml = event.signed_xml if signed else event.unsigned_xml
+    if not xml:
+        raise HTTPException(status_code=409, detail="requested XML is not available")
+    return Response(content=xml, media_type="application/xml")
+
+
+@app.post("/api/v1/events/{event_id}/sign", response_model=EventResponse)
+def sign_event(event_id: UUID, request: Request, session: SessionDep) -> EventResponse:
+    request_certificate = active_certificate(session, request)
+    event = session.get(Event, event_id)
+    if not event:
+        raise HTTPException(status_code=404, detail="event not found")
+    if not event.unsigned_xml:
+        raise HTTPException(status_code=409, detail="event has no unsigned XML")
+    signed = sign_event_xml(event.unsigned_xml, request_certificate)
+    import hashlib
+
+    event.signed_xml = signed.decode("utf-8")
+    selection = get_schema_catalog().select(event.event_type, event.environment)
+    validate_xml(signed, selection.path)
+    event.content_hash = hashlib.sha256(signed).hexdigest()
+    event.status = EventStatus.SIGNED.value
+    session.commit()
+    return to_event_response(event)
+
+
+@app.post("/api/v1/batches", response_model=BatchResponse, status_code=status.HTTP_201_CREATED)
+def post_batch(payload: BatchCreateRequest, session: SessionDep) -> BatchResponse:
+    try:
+        batch = create_batch_record(session, payload.event_ids)
+        batch = get_batch(session, batch.id)
+        return to_batch_response(batch)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SchemaReleaseUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/batches/{batch_id}/transmit", response_model=BatchResponse)
+def transmit_batch(
+    batch_id: UUID,
+    payload: BatchTransmitRequest,
+    request: Request,
+    session: SessionDep,
+) -> BatchResponse:
+    request_certificate = active_certificate(session, request)
+    batch = get_batch(session, batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="batch not found")
+    expected_confirmation = "restricted" if batch.environment == 2 else "production"
+    if payload.confirmation != expected_confirmation:
+        raise HTTPException(
+            status_code=422,
+            detail=f"confirmation must be {expected_confirmation} for this batch",
+        )
+    terminal = {
+        BatchStatus.PROCESSED.value,
+        BatchStatus.PARTIAL.value,
+        BatchStatus.REJECTED.value,
+        BatchStatus.TECHNICAL_ERROR.value,
+    }
+    if batch.status in terminal:
+        return to_batch_response(batch)
+    if batch.status not in {
+        BatchStatus.QUEUED.value,
+        BatchStatus.SUBMITTED.value,
+        BatchStatus.PROCESSING.value,
+    }:
+        raise HTTPException(status_code=409, detail=f"batch cannot be transmitted: {batch.status}")
+
+    service = WorkerService(session, ReinfClient(settings.base_url, request_certificate))
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        batch = get_batch(session, batch_id)
+        if batch.status in terminal:
+            return to_batch_response(batch)
+        job = session.scalar(
+            select(Job)
+            .where(
+                Job.aggregate_id == batch_id,
+                Job.status == JobStatus.PENDING.value,
+                Job.run_after <= datetime.now(UTC),
+            )
+            .order_by(Job.run_after, Job.created_at)
+            .limit(1)
+        )
+        if job is None:
+            time.sleep(0.5)
+            continue
+        job.status = JobStatus.RUNNING.value
+        job.locked_at = datetime.now(UTC)
+        job.attempts += 1
+        session.commit()
+        try:
+            service.process(job)
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    batch = get_batch(session, batch_id)
+    return to_batch_response(batch)
+
+
+@app.post("/api/v1/preflight/r1000", response_model=R1000PreflightResponse)
+def post_r1000_preflight(
+    payload: R1000PreflightRequest,
+    request: Request,
+    session: SessionDep,
+) -> R1000PreflightResponse:
+    client = ReinfClient(settings.base_url, active_certificate(session, request))
+    try:
+        result = refresh_r1000_preflight(
+            session,
+            client,
+            payload.registration_type,
+            payload.registration_number,
+            payload.period,
+            settings.tp_amb,
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"R-1000 query failed: {exc}") from exc
+    return R1000PreflightResponse.model_validate(result, from_attributes=True)
+
+
+@app.get("/api/v1/batches", response_model=list[BatchResponse])
+def list_batches(
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[BatchResponse]:
+    rows = session.scalars(
+        select(Batch)
+        .options(
+            selectinload(Batch.events).selectinload(BatchEvent.event).selectinload(Event.receipts)
+        )
+        .order_by(Batch.created_at.desc())
+        .limit(limit)
+    )
+    return [to_batch_response(batch) for batch in rows]
+
+
+@app.get("/api/v1/exports/batches.xlsx")
+def export_batches_xlsx(
+    session: SessionDep,
+    _local_access: Annotated[None, Depends(require_local_request)],
+    event_type: Annotated[str | None, Query(pattern=r"^R-(1000|4010|4020|4099)$")] = None,
+    batch_status: Annotated[str | None, Query(alias="status")] = None,
+    period: Annotated[str | None, Query(pattern=r"^20[1-9][0-9]-(0[1-9]|1[0-2])$")] = None,
+    receipt: Annotated[str | None, Query(pattern=r"^(with|without)$")] = None,
+) -> Response:
+    batches = list(
+        session.scalars(
+            select(Batch)
+            .options(
+                selectinload(Batch.events)
+                .selectinload(BatchEvent.event)
+                .selectinload(Event.receipts)
+            )
+            .order_by(Batch.created_at.desc())
+        )
+    )
+    workbook = build_batches_workbook(
+        batches,
+        event_type=event_type,
+        batch_status=batch_status,
+        period=period,
+        receipt_mode=receipt,
+    )
+    filename = f"efd-reinf-lotes-recibos-{datetime.now(UTC):%Y%m%d-%H%M%S}.xlsx"
+    return Response(
+        content=workbook,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/v1/batches/{batch_id}", response_model=BatchResponse)
+def read_batch(batch_id: UUID, session: SessionDep) -> BatchResponse:
+    batch = get_batch(session, batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="batch not found")
+    return to_batch_response(batch)
+
+
+@app.get("/api/v1/batches/{batch_id}/details")
+def read_batch_details(
+    batch_id: UUID,
+    session: SessionDep,
+    _local_access: Annotated[None, Depends(require_local_request)],
+) -> dict:
+    batch = get_batch(session, batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="batch not found")
+    event_details = []
+    for link in sorted(batch.events, key=lambda item: item.position):
+        event = session.get(Event, link.event_id)
+        if event is None:
+            continue
+        receipts = session.scalars(
+            select(Receipt).where(Receipt.event_id == event.id).order_by(Receipt.created_at.desc())
+        )
+        event_details.append(
+            {
+                "id": event.id,
+                "event_xml_id": event.event_xml_id,
+                "event_type": event.event_type,
+                "period": event.period,
+                "status": event.status,
+                "error_code": event.error_code,
+                "error_message": event.error_message,
+                "receipts": [
+                    {
+                        "receipt_number": receipt.receipt_number,
+                        "event_xml_id": receipt.event_xml_id,
+                        "status": receipt.status,
+                        "received_at": receipt.received_at or receipt.created_at,
+                    }
+                    for receipt in receipts
+                ],
+            }
+        )
+    return {
+        "id": batch.id,
+        "taxpayer_number": batch.taxpayer_number,
+        "environment": batch.environment,
+        "status": batch.status,
+        "protocol": batch.protocol,
+        "created_at": batch.created_at,
+        "updated_at": batch.updated_at,
+        "request_xml_available": bool(batch.request_xml),
+        "response_xml_available": bool(batch.response_xml),
+        "events": event_details,
+    }
+
+
+@app.get("/api/v1/batches/{batch_id}/xml")
+def read_batch_xml(
+    batch_id: UUID,
+    session: SessionDep,
+    _local_access: Annotated[None, Depends(require_local_request)],
+    kind: Annotated[str, Query(pattern=r"^(request|response)$")] = "response",
+    download: bool = False,
+) -> Response:
+    batch = get_batch(session, batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="batch not found")
+    xml = batch.request_xml if kind == "request" else batch.response_xml
+    if not xml:
+        raise HTTPException(status_code=409, detail=f"batch {kind} XML is not available")
+    suffix = "envio" if kind == "request" else "retorno"
+    disposition = "attachment" if download else "inline"
+    return Response(
+        content=xml,
+        media_type="application/xml",
+        headers={"Content-Disposition": f'{disposition}; filename="lote-{batch.id}-{suffix}.xml"'},
+    )
+
+
+@app.get("/api/v1/events/{event_id}/receipts")
+def read_receipts(event_id: UUID, session: SessionDep) -> list[dict]:
+    receipts = session.scalars(
+        select(Receipt).where(Receipt.event_id == event_id).order_by(Receipt.created_at.desc())
+    )
+    return [
+        {
+            "receipt_number": receipt.receipt_number,
+            "event_xml_id": receipt.event_xml_id,
+            "status": receipt.status,
+            "received_at": receipt.received_at,
+        }
+        for receipt in receipts
+    ]
+
+
+@app.get("/api/v1/reference-codes", response_model=list[ReferenceLookupResponse])
+def reference_codes(
+    event_type: Annotated[str, Query(pattern=r"^R-(4010|4020)$")],
+    nature_code: Annotated[str, Query(pattern=r"^[0-9]{5}$")],
+    effective_date: Annotated[date, Query()],
+    session: SessionDep,
+    resident_abroad: Annotated[bool | None, Query()] = None,
+) -> list[ReferenceLookupResponse]:
+    rows = lookup_reference_codes(session, event_type, nature_code, effective_date, resident_abroad)
+    return [ReferenceLookupResponse.model_validate(row, from_attributes=True) for row in rows]
+
+
+@app.get("/api/v1/reference-rules", response_model=list[RuleOverlayResponse])
+def reference_rules(
+    event_type: Annotated[str, Query(pattern=r"^R-(4010|4020)$")],
+    nature_code: Annotated[str, Query(pattern=r"^[0-9]{5}$")],
+    effective_date: Annotated[date, Query()],
+    context: Annotated[str, Query(pattern=r"^(payment|rra)$")] = "payment",
+) -> list[RuleOverlayResponse]:
+    rules = get_rule_engine().applicable_rules(event_type, nature_code, effective_date, context)
+    return [RuleOverlayResponse.model_validate(rule) for rule in rules]
+
+
+def run() -> None:
+    uvicorn.run("reinf_service.main:app", host="0.0.0.0", port=8000, reload=False)
