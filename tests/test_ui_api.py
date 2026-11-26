@@ -13,7 +13,7 @@ def test_interface_and_template_are_served():
         template = client.get("/api/v1/import/template")
         script = client.get("/static/app.js")
     assert interface.status_code == 200
-    assert "Mensageria EFD-Reinf" in interface.text
+    assert "Reinf Flow" in interface.text
     assert 'value="generated" selected' in interface.text
     assert 'id="batch-filter-type"' in interface.text
     assert 'id="batch-filter-receipt"' in interface.text

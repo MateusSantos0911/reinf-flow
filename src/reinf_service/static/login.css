@@ -31,3 +31,7 @@ button:disabled{opacity:.6;cursor:wait}
 .message.error{background:rgba(203,10,10,.1);color:var(--danger);font-weight:600}
 .login-note{margin:22px 0 0;color:var(--label);font-size:12px;text-align:center}
 @media(max-width:720px){.login-header-inner{min-height:76px;padding:0 16px}.login-main{padding-top:28px}.login-card{padding:28px 22px 32px}}
+/* Logo e silhueta oficiais (copiados do Portal do Servidor) */
+.pge-logo{display:block;width:150px;height:auto}
+.login-skyline{height:clamp(70px,18.5vw,220px);background:url("img/pge-silhueta.svg") center bottom/auto 100% no-repeat}
+@media(max-width:720px){.pge-logo{width:120px}}

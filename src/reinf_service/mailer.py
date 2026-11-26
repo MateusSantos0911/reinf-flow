@@ -10,11 +10,11 @@ def send_password_reset(email: str, reset_url: str) -> bool:
     if not settings.smtp_host or not settings.smtp_from:
         return False
     message = EmailMessage()
-    message["Subject"] = "Redefinição de senha — Mensageria EFD-Reinf"
+    message["Subject"] = "Redefinição de senha — Reinf Flow"
     message["From"] = settings.smtp_from
     message["To"] = email
     message.set_content(
-        "Foi solicitada uma redefinição de senha para sua conta na Mensageria EFD-Reinf.\n\n"
+        "Foi solicitada uma redefinição de senha para sua conta no Reinf Flow.\n\n"
         f"Abra este endereço em até 30 minutos:\n{reset_url}\n\n"
         "Se você não fez esta solicitação, ignore esta mensagem."
     )

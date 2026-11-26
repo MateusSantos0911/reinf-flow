@@ -246,3 +246,9 @@ dialog pre{max-height:60vh;margin:0;padding:22px;overflow:auto;background:#f6f6f
 @media(max-width:720px){.container{padding:0 16px}.header-inner{min-height:76px;gap:12px}.header-left{gap:12px}.pge-wordmark strong{font-size:19px}.page{padding-top:24px}.page-head h1{font-size:21px}.stats-grid,.form-grid.four,.form-grid.two,.compact-form,.batch-summary-grid,.receipt-row,.feature-grid{grid-template-columns:1fr}.filters{display:grid;grid-template-columns:1fr}.filter-field{max-width:none}.filter-summary,.required-note-condition{margin-left:0}.stepper b{display:none}.stepper i{width:32px;margin:0 8px}.pge-menu{position:fixed;top:92px;right:16px;left:16px;width:auto}.toast{top:96px;right:16px;left:16px;max-width:none}}
 .batch-summary-grid .status-label{align-self:flex-start}
 .card-head>div>.muted:only-child{margin:0;max-width:760px}
+/* Logos e silhueta oficiais (copiados do Portal do Servidor) */
+.pge-logo{display:block;width:150px;height:auto}
+.footer-skyline{height:clamp(70px,18.5vw,220px);background:url("img/pge-silhueta.svg") center bottom/auto 100% no-repeat}
+.footer-band{padding-top:22px}
+.pge-logo-footer{display:block;width:165px;height:auto}
+@media(max-width:720px){.pge-logo{width:120px}}
