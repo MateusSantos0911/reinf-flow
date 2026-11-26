@@ -13,7 +13,7 @@ def test_interface_and_template_are_served():
         template = client.get("/api/v1/import/template")
         script = client.get("/static/app.js")
     assert interface.status_code == 200
-    assert "Reinf Flow" in interface.text
+    assert "Mensageria EFD-Reinf" in interface.text
     assert 'value="generated" selected' in interface.text
     assert 'id="batch-filter-type"' in interface.text
     assert 'id="batch-filter-receipt"' in interface.text
@@ -29,6 +29,9 @@ def test_interface_and_template_are_served():
     assert "pendingEventType" in script.text
     assert 'partial:"ERRO"' in script.text
     assert "recibos emitidos" in script.text
+    # Logout answers 204 with a JSON content type and no body; api() must not parse it.
+    assert 'response.status === 204 ? ""' in script.text
+    assert 'id="menu-toggle"' in interface.text
     assert template.status_code == 200
     assert template.content.startswith(b"PK")
 

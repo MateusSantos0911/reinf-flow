@@ -1,6 +1,8 @@
 const state = { events: [], allEvents: [], batches: [], health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
 const eventTypeByView = {r4010:"R-4010",r4020:"R-4020"};
-const titles = {dashboard:"Visão geral",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar planilha",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
+const roleNames = {admin:"Administrador",operator:"Operador",viewer:"Visualizador"};
+const subtitles = {dashboard:"Aqui você gera, assina, transmite e acompanha os eventos da EFD-Reinf da PGE-RJ.",r1000:"Cadastro do contribuinte, pré-requisito dos demais eventos.",r4010:"Pagamentos e créditos a pessoas físicas.",r4020:"Pagamentos e créditos a pessoas jurídicas.",r4099:"Fechamento ou reabertura da série R-4000 por competência.",import:"Pagamentos do R-4010 em uma única planilha.",events:"Eventos gerados, assinatura e criação de lotes.",batches:"Protocolos, recibos e retornos da Receita.",settings:"Empresa, certificado A1, usuários e auditoria."};
+const titles = {dashboard:"Bem-vindo à Mensageria EFD-Reinf",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar planilha",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
 const statusNames = {draft:"Rascunho",generated:"Aguardando assinatura",signed:"Assinado",queued:"Na fila",batched:"Em lote",submitted:"Transmitido",processing:"Processando",accepted:"Aceito",rejected:"Rejeitado",technical_error:"Erro técnico",created:"Criado",processed:"Processado",partial:"ERRO",active:"Ativo"};
 
 const $ = (selector, root=document) => root.querySelector(selector);
@@ -17,7 +19,9 @@ async function api(path, options={}) {
     throw new Error("Sessão expirada");
   }
   const contentType = response.headers.get("content-type") || "";
-  const body = contentType.includes("json") ? await response.json() : await response.text();
+  // 204 (logout) arrives with a JSON content type but no body; parsing it would throw.
+  const text = response.status === 204 ? "" : await response.text();
+  const body = contentType.includes("json") && text ? JSON.parse(text) : text;
   if (!response.ok) {
     const detail = typeof body === "object" ? body.detail || JSON.stringify(body) : body;
     throw new Error(detail || `HTTP ${response.status}`);
@@ -34,8 +38,9 @@ async function loadAuth() {
   const companySelect = $("#company-switch");
   companySelect.innerHTML = state.auth.companies.map(item => `<option value="${item.id}" ${item.id === state.auth.company.id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("");
   companySelect.classList.remove("hidden");
-  $("#user-label").textContent = `${state.auth.user.full_name} · ${state.auth.company.role}`;
-  $("#user-label").classList.remove("hidden");
+  $("#user-role").textContent = roleNames[state.auth.company.role] || state.auth.company.role;
+  $("#user-label").textContent = state.auth.user.full_name;
+  $("#user-badge").classList.remove("hidden");
   $("#logout").classList.remove("hidden");
   companySelect.addEventListener("change", async event => {
     await api(`/api/v1/auth/company/${event.target.value}`, {method:"POST"});
@@ -103,10 +108,20 @@ function showView(name) {
   $$(".view").forEach(item => item.classList.toggle("active", item.id === "view-" + targetView));
   $$(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === name));
   $("#page-title").textContent = titles[name];
+  $("#page-subtitle").textContent = subtitles[name] || "";
+  toggleMenu(false);
   if (name === "events") loadEvents();
   if (name === "batches") loadBatches();
   if (name === "settings") loadSettings();
   window.scrollTo({top:0, behavior:"smooth"});
+}
+
+function toggleMenu(open) {
+  const button = $("#menu-toggle");
+  const menu = $("#nav");
+  const show = open ?? menu.classList.contains("hidden");
+  menu.classList.toggle("hidden", !show);
+  button.setAttribute("aria-expanded", String(show));
 }
 
 function statusLabel(status) {
@@ -127,15 +142,19 @@ async function loadHealth() {
     const health = await api("/health");
     state.health = health;
     $("#env-name").textContent = health.environment === "restricted" ? "Produção restrita" : "Produção";
+    $("#restricted-notice").classList.toggle("hidden", health.environment !== "restricted");
     $("#env-dot").className = `status-dot ${health.schema?.integrity === "ok" ? "ok" : "warn"}`;
     const pill = $("#schema-pill");
     pill.textContent = health.schema?.integrity === "ok" ? `XSD ${health.schema.layout_version} íntegro` : "Verificar XSD";
     pill.className = `pill ${health.schema?.integrity === "ok" ? "ok" : "warn"}`;
     setReady("schema", health.schema?.integrity === "ok");
-    setReady("certificate", health.certificate_loaded);
+    // With login enabled the A1 belongs to the company (Administração), not to a file in .env.
+    const companyCertificate = state.auth?.certificate;
+    setReady("certificate", companyCertificate ? companyCertificate.configured : health.certificate_loaded);
     const certificateDetail = $("#certificate-detail");
     if (certificateDetail) {
-      if (health.certificate_loaded) certificateDetail.textContent = "Arquivo e senha validados; pronto para assinar.";
+      if (companyCertificate) certificateDetail.textContent = companyCertificate.configured ? `Cadastrado para a empresa; válido até ${formatDate(companyCertificate.expires_at)}.` : "Cadastre o arquivo PFX e a senha em Administração.";
+      else if (health.certificate_loaded) certificateDetail.textContent = "Arquivo e senha validados; pronto para assinar.";
       else if (!health.certificate_file_exists) certificateDetail.textContent = "O arquivo certificado.pfx não foi encontrado.";
       else if (!health.certificate_password_configured) certificateDetail.textContent = "Arquivo encontrado; falta preencher REINF_PFX_PASSWORD no .env.";
       else certificateDetail.textContent = `Não foi possível abrir o PFX: ${health.certificate_error || "verifique a senha"}`;
@@ -635,7 +654,7 @@ async function loadSettings() {
   $("#settings-auth").classList.remove("hidden");
   $("#settings-company-name").textContent = state.auth.company.name;
   $("#settings-company-registration").textContent = `Inscrição: ${state.auth.company.registration_number || "não informada"}`;
-  $("#settings-company-role").textContent = `Sua permissão: ${state.auth.company.role}`;
+  $("#settings-company-role").textContent = `Sua permissão: ${roleNames[state.auth.company.role] || state.auth.company.role}`;
   const certificate = state.auth.certificate || {};
   $("#settings-certificate-status").textContent = certificate.configured ? "Configurado" : "Não configurado";
   $("#settings-certificate-detail").textContent = certificate.configured ? `${certificate.subject} · validade ${formatDate(certificate.expires_at)}` : "Envie o PFX; o arquivo e a senha serão cifrados no servidor.";
@@ -701,6 +720,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   await loadAuth();
   $$("[data-view]").forEach(item=>item.addEventListener("click",()=>showView(item.dataset.view)));
   $$("[data-go]").forEach(item=>item.addEventListener("click",()=>showView(item.dataset.go)));
+  $("#menu-toggle").addEventListener("click",event=>{event.stopPropagation();toggleMenu();});
+  document.addEventListener("click",event=>{if(!event.target.closest("#nav"))toggleMenu(false);});
+  document.addEventListener("keydown",event=>{if(event.key==="Escape")toggleMenu(false);});
+  $("#footer-year").textContent = new Date().getFullYear();
 
 
   $("#add-payment").addEventListener("click",()=>addPayment());

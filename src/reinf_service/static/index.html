@@ -3,39 +3,79 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Reinf Flow — R-1000 e Série R-4000</title>
-  <link rel="stylesheet" href="/static/app.css?v=20260821-3">
+  <title>Mensageria EFD-Reinf — PGE-RJ</title>
+  <link rel="stylesheet" href="/static/app.css?v=20261126-1">
 </head>
 <body>
-  <aside class="sidebar">
-    <div class="brand"><span class="brand-mark">RF</span><div><strong>Reinf Flow</strong><small>R-1000 + Série R-4000</small></div></div>
-    <nav id="nav">
-      <button class="nav-item active" data-view="dashboard"><span>⌂</span>Visão geral</button>
-      <button class="nav-item" data-view="r1000"><span>◆</span>R-1000 · Contribuinte</button>
-      <button class="nav-item" data-view="r4010"><span>PF</span>R-4010 · Pessoa física</button>
-      <button class="nav-item" data-view="r4020"><span>PJ</span>R-4020 · Pessoa jurídica</button>
-      <button class="nav-item" data-view="r4099"><span>✓</span>R-4099 · Fechamento</button>
-      <button class="nav-item" data-view="import"><span>⇧</span>Importar planilha</button>
-      <button class="nav-item" data-view="events"><span>≡</span>Eventos e XMLs</button>
-      <button class="nav-item" data-view="batches"><span>↗</span>Lotes e recibos</button>
-      <button class="nav-item" data-view="settings"><span>⚙</span>Administração</button>
-    </nav>
-    <div class="sidebar-footer"><span id="env-dot" class="status-dot"></span><div><small>Ambiente</small><strong id="env-name">Verificando…</strong></div></div>
-  </aside>
+  <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10v9h11v-9"/><path d="M10 19v-5h4v5"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h7A1.5 1.5 0 0 1 15 5.5V20"/><path d="M15 10h3.5A1.5 1.5 0 0 1 20 11.5V20"/><path d="M3 20h18M8.5 8h3M8.5 11.5h3M8.5 15h3"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></symbol>
+    <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="3.5" y="7.5" width="17" height="12" rx="1.5"/><path d="M9 7.5V5.8A1.3 1.3 0 0 1 10.3 4.5h3.4A1.3 1.3 0 0 1 15 5.8v1.7M3.5 12.5h17"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="1.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><path d="M12 14v2.5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8L14 3.5Z"/><path d="M14 3.5V8h4.5M12 17.5v-6M9.5 14 12 11.5l2.5 2.5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8L14 3.5Z"/><path d="M14 3.5V8h4.5M9 12.5h6M9 16h6"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M20.5 3.5 10 14"/><path d="m20.5 3.5-6.5 17-4-6.5-6.5-4 17-6.5Z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 20c.7-3.3 3.2-5 6.5-5s5.8 1.7 6.5 5"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h4"/><path d="M14.5 8 19 12l-4.5 4M19 12H9.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 11A7.5 7.5 0 0 0 6 6.5L4.5 8"/><path d="M4.5 4v4h4M4.5 13A7.5 7.5 0 0 0 18 17.5l1.5-1.5"/><path d="M19.5 20v-4h-4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.5v.5"/></symbol>
+  </svg>
 
-  <main>
-    <header class="topbar">
-      <div><p class="eyebrow">EFD-REINF</p><h1 id="page-title">Visão geral</h1></div>
-      <div class="top-actions"><select id="company-switch" class="company-switch hidden" aria-label="Empresa atual"></select><span id="user-label" class="user-label hidden"></span><span id="schema-pill" class="pill">XSD verificando…</span><button class="btn secondary" id="refresh-all">Atualizar</button><button class="btn secondary hidden" id="logout">Sair</button></div>
-    </header>
+  <div class="gov-strip" aria-hidden="true"></div>
+  <header class="pge-header">
+    <div class="container header-inner">
+      <div class="header-left">
+        <button id="menu-toggle" class="menu-button" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="nav"><svg class="icon"><use href="#i-menu"/></svg></button>
+        <nav id="nav" class="pge-menu hidden" aria-label="Menu principal">
+          <button class="nav-item active" data-view="dashboard"><svg class="icon"><use href="#i-home"/></svg>Início</button>
+          <p class="menu-group">Eventos</p>
+          <button class="nav-item sub" data-view="r1000"><svg class="icon"><use href="#i-building"/></svg>R-1000 · Contribuinte</button>
+          <button class="nav-item sub" data-view="r4010"><svg class="icon"><use href="#i-person"/></svg>R-4010 · Pessoa física</button>
+          <button class="nav-item sub" data-view="r4020"><svg class="icon"><use href="#i-briefcase"/></svg>R-4020 · Pessoa jurídica</button>
+          <button class="nav-item sub" data-view="r4099"><svg class="icon"><use href="#i-lock"/></svg>R-4099 · Fechamento</button>
+          <p class="menu-group">Envio e acompanhamento</p>
+          <button class="nav-item sub" data-view="import"><svg class="icon"><use href="#i-upload"/></svg>Importar planilha</button>
+          <button class="nav-item sub" data-view="events"><svg class="icon"><use href="#i-file"/></svg>Eventos e XMLs</button>
+          <button class="nav-item sub" data-view="batches"><svg class="icon"><use href="#i-send"/></svg>Lotes e recibos</button>
+          <button class="nav-item" data-view="settings"><svg class="icon"><use href="#i-gear"/></svg>Administração</button>
+        </nav>
+        <a class="pge-brand" href="/" aria-label="Mensageria EFD-Reinf — Procuradoria Geral do Estado do Rio de Janeiro">
+          <span class="pge-wordmark"><strong>PGE<b>·</b>RJ</strong><small>PROCURADORIA GERAL DO ESTADO<br>DO RIO DE JANEIRO</small></span>
+          <span class="app-name"><strong>Mensageria</strong><small>EFD-Reinf</small></span>
+        </a>
+      </div>
+      <div class="header-right">
+        <select id="company-switch" class="company-switch hidden" aria-label="Empresa atual"></select>
+        <div id="user-badge" class="user-badge hidden"><span id="user-role" class="user-role">—</span><span class="user-name"><svg class="icon"><use href="#i-user"/></svg><span id="user-label"></span></span></div>
+        <button class="logout-link hidden" id="logout" type="button"><svg class="icon"><use href="#i-logout"/></svg>Sair</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container page">
+    <div class="page-head">
+      <div><h1 id="page-title">Bem-vindo à Mensageria EFD-Reinf</h1><p id="page-subtitle">Aqui você gera, assina, transmite e acompanha os eventos da EFD-Reinf da PGE-RJ.</p></div>
+      <div class="page-tools"><span class="env-chip"><span id="env-dot" class="status-dot"></span><span id="env-name">Verificando…</span></span><span id="schema-pill" class="pill">XSD verificando…</span><button class="btn secondary" id="refresh-all" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Atualizar</button></div>
+    </div>
 
     <div id="toast" class="toast" role="status"></div>
 
     <section id="view-dashboard" class="view active">
-      <div class="hero">
-        <div><span class="hero-badge">Fluxo seguro</span><h2>Do dado ao recibo, sem montar XML manualmente.</h2><p>Preencha ou importe os pagamentos. O módulo valida, gera, assina, transmite e acompanha cada evento.</p></div>
-        <div class="inline-actions event-quick-actions"><button class="btn secondary large" data-go="r1000">R-1000</button><button class="btn primary large" data-go="r4010">Criar R-4010</button><button class="btn primary large" data-go="r4020">Criar R-4020</button><button class="btn secondary large" data-go="r4099">R-4099</button></div>
+      <div id="restricted-notice" class="pge-alert info"><svg class="icon"><use href="#i-info"/></svg><span><strong>Ambiente de produção restrita.</strong> Os envios servem para teste e não têm valor fiscal.</span></div>
+      <div class="feature-grid">
+        <button type="button" class="feature-card" data-go="r1000"><svg class="icon"><use href="#i-building"/></svg><h2>R-1000 · Contribuinte</h2><p>Cadastre ou consulte as informações do contribuinte. É o primeiro evento a enviar.</p></button>
+        <button type="button" class="feature-card" data-go="r4010"><svg class="icon"><use href="#i-person"/></svg><h2>R-4010 · Pessoa física</h2><p>Informe pagamentos e créditos a beneficiários pessoas físicas, com o IR retido.</p></button>
+        <button type="button" class="feature-card" data-go="r4020"><svg class="icon"><use href="#i-briefcase"/></svg><h2>R-4020 · Pessoa jurídica</h2><p>Informe pagamentos a pessoas jurídicas, com IR, CSLL, Cofins e PIS/Pasep.</p></button>
+        <button type="button" class="feature-card" data-go="r4099"><svg class="icon"><use href="#i-lock"/></svg><h2>R-4099 · Fechamento</h2><p>Feche ou reabra a competência depois que os pagamentos forem aceitos.</p></button>
+        <button type="button" class="feature-card" data-go="import"><svg class="icon"><use href="#i-upload"/></svg><h2>Importar planilha</h2><p>Envie vários pagamentos do R-4010 de uma vez, em uma planilha de uma aba.</p></button>
+        <button type="button" class="feature-card" data-go="events"><svg class="icon"><use href="#i-file"/></svg><h2>Eventos e XMLs</h2><p>Revise os XMLs gerados, assine com o certificado e monte os lotes.</p></button>
+        <button type="button" class="feature-card" data-go="batches"><svg class="icon"><use href="#i-send"/></svg><h2>Lotes e recibos</h2><p>Acompanhe protocolos, ocorrências e recibos devolvidos pela Receita.</p></button>
+        <button type="button" class="feature-card" data-go="settings"><svg class="icon"><use href="#i-gear"/></svg><h2>Administração</h2><p>Gerencie a empresa, o certificado A1, os usuários e a auditoria.</p></button>
       </div>
+      <h2 class="section-heading">Resumo</h2>
       <div class="stats-grid">
         <article class="stat"><span>Eventos cadastrados</span><strong id="stat-events">0</strong><small id="stat-period">Todas as competências</small></article>
         <article class="stat"><span>Prontos para lote</span><strong id="stat-signed">0</strong><small>XML assinado</small></article>
@@ -68,7 +108,6 @@
         <div class="table-wrap"><table><thead><tr><th>Evento</th><th>Competência</th><th>Beneficiário / referência</th><th>Status</th><th>Criado em</th></tr></thead><tbody id="recent-events"></tbody></table></div>
       </article>
     </section>
-
 
     <section id="view-r1000" class="view">
       <div class="stepper"><span class="active">1 <b>Contribuinte</b></span><i></i><span>2 <b>Cadastro</b></span><i></i><span>3 <b>XML e envio</b></span></div>
@@ -205,7 +244,7 @@
 
     <section id="view-events" class="view">
       <article class="card">
-        <div class="card-head"><div><p class="eyebrow">ESCRITURAÇÃO</p><h3>Eventos e XMLs</h3><p class="muted">A abertura mostra somente eventos novos, aguardando assinatura. Use os filtros para consultar eventos que já seguiram no processo.</p></div><div class="inline-actions"><button class="btn secondary" id="sign-selected">Assinar selecionados</button><button class="btn primary" id="batch-selected">Criar lote</button></div></div>
+        <div class="card-head"><div><p class="muted">A abertura mostra somente eventos novos, aguardando assinatura. Use os filtros para consultar eventos que já seguiram no processo.</p></div><div class="inline-actions"><button class="btn secondary" id="sign-selected">Assinar selecionados</button><button class="btn primary" id="batch-selected">Criar lote</button></div></div>
         <div class="filters event-filters">
           <label class="filter-field"><span>Tipo de evento</span><select id="event-filter-type"><option value="">Todos os eventos</option><option>R-1000</option><option>R-4010</option><option>R-4020</option><option>R-4099</option></select></label>
           <label class="filter-field"><span>Situação</span><select id="event-filter-status"><option value="generated" selected>Novos — aguardando assinatura</option><option value="">Todos os estados</option><option value="signed">Assinado</option><option value="queued">Na fila</option><option value="batched">Em lote</option><option value="submitted">Transmitido</option><option value="processing">Processando</option><option value="accepted">Aceito</option><option value="rejected">Rejeitado</option><option value="technical_error">Erro técnico</option></select></label>
@@ -219,7 +258,7 @@
 
     <section id="view-batches" class="view">
       <article class="card">
-        <div class="card-head"><div><p class="eyebrow">TRANSMISSÃO</p><h3>Lotes e recibos</h3><p class="muted">Consulte o tipo do evento, competência, protocolo e recibo diretamente na lista. Abra os detalhes para ver os XMLs enviados e devolvidos pela Receita.</p></div><div class="inline-actions"><button class="btn secondary" id="export-batches">Exportar Excel</button><button class="btn secondary" id="refresh-batches">Atualizar</button></div></div>
+        <div class="card-head"><div><p class="muted">Consulte o tipo do evento, competência, protocolo e recibo diretamente na lista. Abra os detalhes para ver os XMLs enviados e devolvidos pela Receita.</p></div><div class="inline-actions"><button class="btn secondary" id="export-batches">Exportar Excel</button><button class="btn secondary" id="refresh-batches">Atualizar</button></div></div>
         <div class="filters batch-filters">
           <label class="filter-field"><span>Tipo de evento</span><select id="batch-filter-type"><option value="">Todos os eventos</option><option>R-1000</option><option>R-4010</option><option>R-4020</option><option>R-4099</option></select></label>
           <label class="filter-field"><span>Situação do lote</span><select id="batch-filter-status"><option value="">Todos os estados</option><option value="created">Criado</option><option value="queued">Na fila</option><option value="submitted">Transmitido</option><option value="processing">Processando</option><option value="processed">Processado</option><option value="partial">ERRO</option><option value="rejected">Rejeitado</option><option value="technical_error">Erro técnico</option></select></label>
@@ -281,6 +320,16 @@
     </section>
   </main>
 
+  <footer class="pge-footer">
+    <div class="footer-band">
+      <div class="container footer-inner">
+        <span class="pge-wordmark light"><strong>PGE<b>·</b>RJ</strong><small>PROCURADORIA GERAL DO ESTADO<br>DO RIO DE JANEIRO</small></span>
+        <p>Rua do Carmo, 27 - Centro - Rio de Janeiro</p>
+      </div>
+    </div>
+    <div class="footer-copy"><span id="footer-year">2026</span> © Copyright - Todos os direitos reservados.</div>
+  </footer>
+
   <template id="payment-template">
     <div class="payment-card">
       <div class="payment-head"><strong>Pagamento <span class="payment-number"></span></strong><button type="button" class="icon-button remove-payment">Remover</button></div>
@@ -288,6 +337,6 @@
       <details class="advanced-payment"><summary><strong>Dados avançados deste pagamento</strong><span>RRA, deduções, processos, exterior ou SCP/FCI</span></summary><label>JSON avançado<textarea class="payment-advanced-json" rows="6" spellcheck="false" placeholder='{"deductions": [], "exempt_income": [], "rra": null}'></textarea></label></details>
     </div>
   </template>
-  <script src="/static/app.js?v=20260821-4" defer></script>
+  <script src="/static/app.js?v=20261126-1" defer></script>
 </body>
 </html>
