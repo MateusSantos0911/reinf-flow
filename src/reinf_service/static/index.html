@@ -42,11 +42,14 @@
           <button class="nav-item sub" data-view="batches"><svg class="icon"><use href="#i-send"/></svg>Lotes e recibos</button>
           <button class="nav-item sub" data-view="monitor"><svg class="icon"><use href="#i-alert"/></svg>Monitor de falhas<span class="nav-count danger hidden" id="nav-failure-count"></span></button>
           <button class="nav-item sub" data-view="events"><svg class="icon"><use href="#i-file"/></svg>Eventos e XMLs</button>
+          <!-- Cadastro manual escondido do menu: as telas seguem disponíveis para Editar/Corrigir e para o R-1000 (Administração). -->
+          <div id="manual-menu" class="hidden" aria-hidden="true">
           <p class="menu-group">Cadastro manual (exceções)</p>
-          <button class="nav-item sub" data-view="r4010"><svg class="icon"><use href="#i-person"/></svg>R-4010 · Pessoa física</button>
-          <button class="nav-item sub" data-view="r4020"><svg class="icon"><use href="#i-briefcase"/></svg>R-4020 · Pessoa jurídica</button>
-          <button class="nav-item sub" data-view="r4099"><svg class="icon"><use href="#i-lock"/></svg>R-4099 · Fechamento</button>
-          <button class="nav-item sub" data-view="r1000"><svg class="icon"><use href="#i-building"/></svg>R-1000 · Contribuinte</button>
+          <button class="nav-item sub" data-view="r4010" tabindex="-1"><svg class="icon"><use href="#i-person"/></svg>R-4010 · Pessoa física</button>
+          <button class="nav-item sub" data-view="r4020" tabindex="-1"><svg class="icon"><use href="#i-briefcase"/></svg>R-4020 · Pessoa jurídica</button>
+          <button class="nav-item sub" data-view="r4099" tabindex="-1"><svg class="icon"><use href="#i-lock"/></svg>R-4099 · Fechamento</button>
+          <button class="nav-item sub" data-view="r1000" tabindex="-1"><svg class="icon"><use href="#i-building"/></svg>R-1000 · Contribuinte</button>
+          </div>
           <p class="menu-group">Sistema</p>
           <button class="nav-item sub" data-view="settings"><svg class="icon"><use href="#i-gear"/></svg>Administração</button>
         </nav>

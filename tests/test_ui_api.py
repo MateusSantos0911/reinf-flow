@@ -32,6 +32,8 @@ def test_interface_and_template_are_served():
     # Logout answers 204 with a JSON content type and no body; api() must not parse it.
     assert 'response.status === 204 ? ""' in script.text
     assert 'id="menu-toggle"' in interface.text
+    # Manual registration is hidden from the menu (screens stay reachable for Editar/Corrigir).
+    assert '<div id="manual-menu" class="hidden" aria-hidden="true">' in interface.text
     # Naive UTC timestamps from SQLite must not be read as local time.
     assert "function parseServerDate(value)" in script.text
     assert 'timeZone:"America/Sao_Paulo"' in script.text
