@@ -355,3 +355,12 @@ th.mark,td.mark{width:52px;text-align:center}
 .import-errors-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-top:8px}
 .import-errors-head .btn{white-space:nowrap;margin-top:18px}
 @media(max-width:720px){.import-errors-head{flex-direction:column}}
+/* Telas de consulta por evento e formulário R-2010/R-2020 */
+.list-filters{align-items:flex-end}
+.list-filter-actions{display:flex;gap:8px}
+.span-4{grid-column:1/-1}
+.invoice-card .services{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.service-row+.service-row{margin-top:10px}
+.add-service{margin-top:10px}
+.r2000-totals{display:flex;flex-wrap:wrap;gap:12px 28px;margin-top:16px;padding:14px 16px;border-radius:10px;background:var(--tint);color:var(--pge-blue);font-size:13px}
+.r2000-totals strong{margin-left:6px;font-size:15px}

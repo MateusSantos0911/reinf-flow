@@ -44,6 +44,19 @@ def record_event_history(
     )
 
 
+def primary_document(event: Event) -> str | None:
+    """Documento que identifica o evento na pesquisa (beneficiário, prestador, tomador...)."""
+    payload = event.payload or {}
+    by_type = {
+        "R-4010": payload.get("beneficiary_cpf") or payload.get("beneficiary_name"),
+        "R-4020": payload.get("beneficiary_cnpj") or payload.get("beneficiary_name"),
+        "R-2010": payload.get("provider_cnpj"),
+        "R-2020": (payload.get("taker") or {}).get("registration_number"),
+        "R-9000": (payload.get("exclusion") or {}).get("receipt_number"),
+    }
+    return by_type.get(event.event_type) or event.taxpayer_number
+
+
 def event_flags(event: Event) -> dict:
     """Marcas da grade: Exc. (excluído), Rec. (tem recibo), Val. (validado no XSD)."""
     receipts = sorted(event.receipts, key=lambda item: _iso(item.created_at) or "")

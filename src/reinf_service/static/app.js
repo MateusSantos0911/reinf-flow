@@ -1,8 +1,8 @@
-const state = { events: [], allEvents: [], batches: [], pipeline: null, eventDetail: null, editingEvent: null, monitor: null, importEventIds: [], importBatches: [], health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
+const state = { events: [], allEvents: [], batches: [], pipeline: null, eventDetail: null, editingEvent: null, monitor: null, importEventIds: [], importBatches: [], listView: null, listRows: [], health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
 const eventTypeByView = {r4010:"R-4010",r4020:"R-4020"};
 const roleNames = {admin:"Administrador",operator:"Operador",viewer:"Visualizador"};
-const subtitles = {dashboard:"Mensageria da EFD-Reinf da PGE-RJ: importe, envie e acompanhe os eventos.",pipeline:"O que falta fazer, etapa por etapa, até o recibo da Receita.",monitor:"Rejeições, lotes com erro e falhas de comunicação com a Receita.",r1000:"Cadastro do contribuinte, pré-requisito dos demais eventos.",r4010:"Pagamentos e créditos a pessoas físicas.",r4020:"Pagamentos e créditos a pessoas jurídicas.",r4099:"Fechamento ou reabertura da série R-4000 por competência.",import:"Importe, valide e envie os eventos numa tela só.",events:"Eventos gerados, assinatura e criação de lotes.",batches:"Protocolos, recibos e retornos da Receita.",settings:"Empresa, certificado A1, usuários e auditoria."};
-const titles = {dashboard:"Bem-vindo ao Reinf Flow",pipeline:"Pendências",monitor:"Monitor de falhas",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar e enviar",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
+const subtitles = {dashboard:"Mensageria da EFD-Reinf da PGE-RJ: importe, envie e acompanhe os eventos.",pipeline:"O que falta fazer, etapa por etapa, até o recibo da Receita.","list-r1000":"Pesquise os eventos ou crie um novo.","list-r2010":"Pesquise os eventos ou crie um novo.","list-r2020":"Pesquise os eventos ou crie um novo.","list-r4010":"Pesquise os eventos ou crie um novo.","list-r4020":"Pesquise os eventos ou crie um novo.","list-r4099":"Pesquise os eventos ou crie um novo.","list-r9000":"Pesquise as exclusões enviadas.",r2010:"Notas fiscais de serviços contratados, com a retenção de 11%.",r2020:"Notas fiscais de serviços prestados, com a retenção sofrida.",monitor:"Rejeições, lotes com erro e falhas de comunicação com a Receita.",r1000:"Cadastro do contribuinte, pré-requisito dos demais eventos.",r4010:"Pagamentos e créditos a pessoas físicas.",r4020:"Pagamentos e créditos a pessoas jurídicas.",r4099:"Fechamento ou reabertura da série R-4000 por competência.",import:"Importe, valide e envie os eventos numa tela só.",events:"Eventos gerados, assinatura e criação de lotes.",batches:"Protocolos, recibos e retornos da Receita.",settings:"Empresa, certificado A1, usuários e auditoria."};
+const titles = {dashboard:"Bem-vindo ao Reinf Flow",pipeline:"Pendências","list-r1000":"R-1000 · Contribuinte","list-r2010":"R-2010 · Serviços tomados","list-r2020":"R-2020 · Serviços prestados","list-r4010":"R-4010 · Pessoa física","list-r4020":"R-4020 · Pessoa jurídica","list-r4099":"R-4099 · Fechamento","list-r9000":"R-9000 · Exclusões",r2010:"R-2010 · Novo evento de serviços tomados",r2020:"R-2020 · Novo evento de serviços prestados",monitor:"Monitor de falhas",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar e enviar",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
 const statusNames = {draft:"Rascunho",generated:"Aguardando assinatura",signed:"Assinado",queued:"Na fila",batched:"Em lote",submitted:"Transmitido",processing:"Processando",accepted:"Aceito",rejected:"Rejeitado",technical_error:"Erro técnico",created:"Criado",processed:"Processado",partial:"ERRO",active:"Ativo"};
 
 const $ = (selector, root=document) => root.querySelector(selector);
@@ -101,7 +101,10 @@ function showView(name, options={}) {
   }
   if (state.editingEvent && state.editingEvent.view !== name) cancelEdit(false);
   const eventType = eventTypeByView[name];
-  const targetView = eventType ? "r4000-event" : name;
+  const serviceType = SERVICE_FORM_TYPES[name];
+  const targetView = eventType ? "r4000-event" : EVENT_LISTS[name] ? "event-list" : serviceType ? "r2000-event" : name;
+  if (EVENT_LISTS[name] && state.listView !== name) openEventList(name);
+  if (serviceType && !options.keepForm && (serviceFormType() !== serviceType || !state.editingEvent)) resetServiceForm(serviceType);
   if (eventType) {
     const form = $("#event-form");
     if (form.dataset.eventType !== eventType) {
@@ -112,7 +115,8 @@ function showView(name, options={}) {
     }
   }
   $$(".view").forEach(item => item.classList.toggle("active", item.id === "view-" + targetView));
-  $$(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === name));
+  const menuName = EVENT_LISTS[`list-${name}`] ? `list-${name}` : name;
+  $$(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === menuName));
   $("#page-title").textContent = titles[name];
   $("#page-subtitle").textContent = subtitles[name] || "";
   updateBackButton(name);
@@ -406,7 +410,7 @@ async function transmitBatch(button) {
 }
 
 /* Marcas Exc./Rec./Val., Visualizar, Histórico e Editar (lista de eventos) */
-const EDITABLE_FORM_TYPES = {"R-4010": "r4010", "R-4020": "r4020"};
+const EDITABLE_FORM_TYPES = {"R-4010": "r4010", "R-4020": "r4020", "R-2010": "r2010", "R-2020": "r2020"};
 const historyIcons = {generated:"•", signed:"✓", edited:"✎", batched:"▣", submitted:"↑", accepted:"✓", rejected:"!", technical_error:"!"};
 
 function markCell(on, title, kind="yes") {
@@ -462,6 +466,14 @@ function eventDataSummary(detail) {
     rows.push(["Validade", `${p.validity?.start || "—"}${p.validity?.end ? ` até ${p.validity.end}` : ""}`]);
     rows.push(["Classificação tributária", p.registration?.tax_classification || "—"]);
     rows.push(["Contato", p.registration?.contact?.name || "—"]);
+  } else if (detail.event_type === "R-2010" || detail.event_type === "R-2020") {
+    const invoices = p.invoices || [];
+    const services = invoices.flatMap(invoice => invoice.services || []);
+    rows.push([detail.event_type === "R-2010" ? "Prestador (CNPJ)" : "Tomador", detail.event_type === "R-2010" ? (p.provider_cnpj || "—") : (p.taker?.registration_number || "—")]);
+    rows.push(["Estabelecimento", detail.event_type === "R-2010" ? (p.establishment?.registration_number || "—") : (p.establishment_cnpj || "—")]);
+    rows.push(["Notas fiscais", String(invoices.length)]);
+    rows.push(["Valor bruto", money(invoices.reduce((sum, item) => sum + Number(item.gross_amount || 0), 0))]);
+    rows.push(["Retenção", money(services.reduce((sum, item) => sum + Number(item.retention_amount || 0), 0))]);
   } else if (detail.event_type === "R-9000") {
     rows.push(["Evento excluído", p.exclusion?.event_type || "—"]);
     rows.push(["Recibo excluído", p.exclusion?.receipt_number || "—"]);
@@ -568,9 +580,15 @@ async function startEdit(eventId, mode="edit") {
     if (!view || !allowed) return toast(mode === "correct" ? "Este evento não pode ser corrigido por aqui." : "Este evento não pode mais ser editado.", true);
     if ($("#event-detail-dialog").open) $("#event-detail-dialog").close();
     state.editingEvent = null;
-    showView(view);
-    fillEventForm(detail.payload);
-    const form = $("#event-form");
+    const serviceType = SERVICE_FORM_TYPES[view];
+    if (serviceType) {
+      showView(view, {keepForm: true});
+      fillServiceForm(serviceType, detail.payload);
+    } else {
+      showView(view);
+      fillEventForm(detail.payload);
+    }
+    const form = serviceType ? $("#r2000-form") : $("#event-form");
     if (mode === "correct" && form.elements.external_id.value) form.elements.external_id.value = `${form.elements.external_id.value}-corr`.slice(0, 100);
     state.editingEvent = {id: detail.id, xmlId: detail.event_xml_id, view, mode};
     const xmlId = escapeHtml(detail.event_xml_id);
@@ -585,11 +603,14 @@ function cancelEdit(resetForm=true) {
   const wasEditing = Boolean(state.editingEvent);
   state.editingEvent = null;
   $("#edit-banner").classList.add("hidden");
-  if (wasEditing && resetForm) switchEventType();
+  if (wasEditing && resetForm) {
+    if (document.querySelector(".view.active")?.id === "view-r2000-event") resetServiceForm(serviceFormType());
+    else switchEventType();
+  }
 }
 
 /* Monitor de falhas, exclusão (R-9000) e correção de eventos rejeitados */
-const EXCLUDABLE_TYPES = ["R-4010", "R-4020"];
+const EXCLUDABLE_TYPES = ["R-2010", "R-2020", "R-4010", "R-4020"];
 const FAILED_STATUSES = ["rejected", "technical_error"];
 const jobKinds = {submit_batch: "Envio do lote", query_batch: "Consulta do retorno"};
 
@@ -825,6 +846,202 @@ function updateBackButton(name) {
 function goBack() {
   if (navigationDepth > 0) history.back();
   else showView("dashboard");
+}
+
+/* Telas de consulta por evento (como na mensageria do eSocial) e formulário R-2010/R-2020 */
+const EVENT_LISTS = {
+  "list-r1000": {type:"R-1000", title:"Informações do contribuinte", description:"Cadastro do contribuinte na EFD-Reinf. É enviado uma vez e alterado quando algo muda.", documentLabel:"CNPJ raiz / CPF do contribuinte", newView:"r1000"},
+  "list-r2010": {type:"R-2010", title:"Serviços tomados", description:"Retenção de contribuição previdenciária sobre serviços contratados com cessão de mão de obra ou empreitada.", documentLabel:"CNPJ do prestador", newView:"r2010"},
+  "list-r2020": {type:"R-2020", title:"Serviços prestados", description:"Retenção sofrida sobre serviços prestados com cessão de mão de obra ou empreitada.", documentLabel:"CNPJ / CNO do tomador", newView:"r2020"},
+  "list-r4010": {type:"R-4010", title:"Pagamentos a pessoa física", description:"Rendimentos pagos ou creditados a beneficiários pessoas físicas, com o IR retido.", documentLabel:"CPF do beneficiário", newView:"r4010"},
+  "list-r4020": {type:"R-4020", title:"Pagamentos a pessoa jurídica", description:"Rendimentos pagos a pessoas jurídicas, com IR, CSLL, Cofins e PIS/Pasep.", documentLabel:"CNPJ do beneficiário", newView:"r4020"},
+  "list-r4099": {type:"R-4099", title:"Fechamento e reabertura", description:"Fechamento ou reabertura da série R-4000 por competência.", documentLabel:"CNPJ raiz / CPF do contribuinte", newView:"r4099"},
+  "list-r9000": {type:"R-9000", title:"Exclusões", description:"Exclusões de eventos aceitos. São geradas pelo botão \"Solicitar exclusão\" do evento original.", documentLabel:"Nº do recibo excluído", newView:null},
+};
+const SERVICE_FORM_TYPES = {r2010:"R-2010", r2020:"R-2020"};
+
+function openEventList(name) {
+  const config = EVENT_LISTS[name];
+  state.listView = name;
+  $("#list-code").textContent = config.type;
+  $("#list-title").textContent = config.title;
+  $("#list-description").textContent = config.description;
+  $("#list-document-label").textContent = config.documentLabel;
+  $("#list-document-column").textContent = config.documentLabel;
+  $("#list-new").classList.toggle("hidden", !config.newView || !canOperate());
+  $("#list-filters").reset();
+  $("#list-summary").textContent = "";
+  $("#list-results").innerHTML = `<tr><td colspan="8" class="empty">Informe um ou mais filtros e clique em <strong>Pesquisar</strong>. Sem filtros, a pesquisa traz os 100 mais recentes.</td></tr>`;
+}
+
+async function searchEventList(event) {
+  event?.preventDefault();
+  const config = EVENT_LISTS[state.listView];
+  if (!config) return;
+  const data = new FormData($("#list-filters"));
+  const params = new URLSearchParams({event_type: config.type, limit: "200"});
+  for (const key of ["document", "period", "status", "receipt"]) {
+    const value = String(data.get(key) || "").trim();
+    if (value) params.set(key, value);
+  }
+  const body = $("#list-results");
+  body.innerHTML = '<tr><td colspan="8" class="empty">Pesquisando…</td></tr>';
+  try {
+    const rows = await api(`/api/v1/events?${params}`);
+    state.listRows = rows;
+    $("#list-summary").textContent = `${rows.length} evento(s) encontrado(s)${rows.length === 200 ? " (mostrando os 200 primeiros; refine os filtros)" : ""}`;
+    body.innerHTML = rows.length ? rows.map(item => `<tr><td><strong>${escapeHtml(item.document || "—")}</strong></td><td>${escapeHtml(item.period)}</td><td><small>${escapeHtml(item.external_id || item.event_xml_id)}</small></td><td>${statusLabel(item.status)}${item.error_message ? `<br><small class="error-text">${escapeHtml(item.error_message)}</small>` : ""}</td>${markCell(item.excluded, "Excluído na Receita", "ex")}${markCell(item.has_receipt, item.receipt_number ? `Recibo ${escapeHtml(item.receipt_number)}` : "Tem recibo")}${markCell(item.validated, "Assinado e validado no leiaute oficial")}${eventActions(item)}</tr>`).join("")
+      : '<tr><td colspan="8" class="empty">Nenhum evento encontrado com esses filtros.</td></tr>';
+    $$(".event-view", body).forEach(button => button.addEventListener("click", () => openEventDetails(button.dataset.eventId)));
+    $$(".event-edit", body).forEach(button => button.addEventListener("click", () => startEdit(button.dataset.eventId)));
+  } catch (error) {
+    body.innerHTML = `<tr><td colspan="8" class="empty error-text">${escapeHtml(error.message)}</td></tr>`;
+  }
+}
+
+/* ---------- formulário R-2010 / R-2020 ---------- */
+function serviceFormType() { return $("#r2000-form").dataset.eventType; }
+
+function addService(container, values={}) {
+  if ($$(".service-row", container).length >= 9) return toast("Cada nota aceita no máximo 9 tipos de serviço.", true);
+  const row = $("#service-template").content.firstElementChild.cloneNode(true);
+  Object.entries(values).forEach(([key, value]) => { const input = $(`[data-service="${key}"]`, row); if (input && value != null) input.value = value; });
+  $$("input", row).forEach(input => input.addEventListener("input", renderServiceTotals));
+  container.append(row);
+}
+
+function addInvoice(values={}) {
+  const card = $("#invoice-template").content.firstElementChild.cloneNode(true);
+  Object.entries(values).forEach(([key, value]) => { const input = $(`[data-invoice="${key}"]`, card); if (input && value != null) input.value = value; });
+  const services = $(".services", card);
+  (values.services?.length ? values.services : [{}]).forEach(service => addService(services, service));
+  $(".add-service", card).addEventListener("click", () => addService(services));
+  $(".remove-invoice", card).addEventListener("click", () => { card.remove(); renumberInvoices(); renderServiceTotals(); });
+  $$("input", card).forEach(input => input.addEventListener("input", renderServiceTotals));
+  $("#invoices").append(card);
+  renumberInvoices();
+  renderServiceTotals();
+}
+
+function renumberInvoices() { $$(".invoice-card").forEach((card, index) => { $(".invoice-number", card).textContent = index + 1; }); }
+
+function renderServiceTotals() {
+  const sum = selector => $$(selector).reduce((total, input) => total + Number(input.value || 0), 0);
+  $("#r2000-totals").innerHTML = `<span>Total bruto <strong>${money(sum('[data-invoice="gross_amount"]'))}</strong></span><span>Base da retenção <strong>${money(sum('[data-service="base_amount"]'))}</strong></span><span>Retenção <strong>${money(sum('[data-service="retention_amount"]'))}</strong></span>`;
+}
+
+function switchServiceForm(type) {
+  const form = $("#r2000-form");
+  form.dataset.eventType = type;
+  const taker = type === "R-2010";
+  $("#r2000-code").textContent = type;
+  $("#r2000-title").textContent = taker ? "Serviços tomados" : "Serviços prestados";
+  $("#r2000-description").textContent = taker
+    ? "Quem contratou informa a retenção feita sobre as notas do prestador."
+    : "Quem prestou o serviço informa a retenção sofrida nas notas emitidas ao tomador.";
+  $("#r2000-parties-title").textContent = taker ? "Estabelecimento e prestador" : "Estabelecimento prestador e tomador";
+  $$(".r2010-only", form).forEach(item => item.classList.toggle("hidden", !taker));
+  $$(".r2020-only", form).forEach(item => item.classList.toggle("hidden", taker));
+  form.elements.contributor_type.value = "1";
+  form.elements.contributor_type.disabled = !taker;
+}
+
+function resetServiceForm(type) {
+  const form = $("#r2000-form");
+  form.reset();
+  switchServiceForm(type);
+  const now = new Date();
+  form.elements.period.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  $("#invoices").innerHTML = "";
+  addInvoice();
+}
+
+function buildServicePayload() {
+  const form = $("#r2000-form");
+  const type = serviceFormType();
+  const required = [...form.querySelectorAll("input,select")].filter(input => !input.closest(".hidden") && input.required);
+  form.classList.add("was-validated");
+  if (required.some(input => !input.checkValidity())) throw new Error("Preencha os campos obrigatórios destacados.");
+  const data = new FormData(form);
+  const digits = name => String(data.get(name) || "").replace(/\W/g, "").toUpperCase();
+  const payload = {
+    external_id: clean(data.get("external_id")),
+    identity: {environment: Number(data.get("environment")), period: data.get("period"), rectification: Number(data.get("rectification")), previous_receipt: clean(data.get("previous_receipt"))},
+    contributor: {registration_type: type === "R-2020" ? 1 : Number(form.elements.contributor_type.value), registration_number: digits("contributor_number")},
+    works_indicator: Number(data.get("works_indicator")),
+    invoices: $$(".invoice-card").map(card => {
+      const invoice = {};
+      $$("[data-invoice]", card).forEach(input => { const value = clean(input.value); if (value !== undefined) invoice[input.dataset.invoice] = value; });
+      invoice.services = $$(".service-row", card).map(row => {
+        const service = {};
+        $$("[data-service]", row).forEach(input => { const value = clean(input.value); if (value !== undefined) service[input.dataset.service] = value; });
+        return service;
+      });
+      return invoice;
+    }),
+  };
+  if (type === "R-2010") {
+    payload.establishment = {registration_type: Number(data.get("establishment_type")), registration_number: digits("establishment_number")};
+    payload.provider_cnpj = digits("provider_cnpj");
+    payload.cprb = Number(data.get("cprb"));
+  } else {
+    payload.establishment_cnpj = digits("establishment_cnpj");
+    payload.taker = {registration_type: Number(data.get("taker_type")), registration_number: digits("taker_number")};
+  }
+  Object.assign(payload, parseJson(data.get("advanced_json") || "", "JSON avançado"));
+  return JSON.parse(JSON.stringify(payload));
+}
+
+function fillServiceForm(type, payload) {
+  resetServiceForm(type);
+  const form = $("#r2000-form");
+  const identity = payload.identity || {};
+  setFormValue(form, "period", identity.period);
+  setFormValue(form, "environment", identity.environment);
+  setFormValue(form, "rectification", identity.rectification || 1);
+  setFormValue(form, "previous_receipt", identity.previous_receipt);
+  setFormValue(form, "contributor_type", payload.contributor?.registration_type || 1);
+  setFormValue(form, "contributor_number", payload.contributor?.registration_number);
+  setFormValue(form, "external_id", payload.external_id);
+  setFormValue(form, "works_indicator", payload.works_indicator ?? 0);
+  setFormValue(form, "establishment_type", payload.establishment?.registration_type || 1);
+  setFormValue(form, "establishment_number", payload.establishment?.registration_number);
+  setFormValue(form, "provider_cnpj", payload.provider_cnpj);
+  setFormValue(form, "cprb", payload.cprb ?? 0);
+  setFormValue(form, "establishment_cnpj", payload.establishment_cnpj);
+  setFormValue(form, "taker_type", payload.taker?.registration_type || 1);
+  setFormValue(form, "taker_number", payload.taker?.registration_number);
+  $("#invoices").innerHTML = "";
+  (payload.invoices || []).forEach(invoice => addInvoice(invoice));
+  if (!(payload.invoices || []).length) addInvoice();
+  const extra = compact({main_processes: payload.main_processes, additional_processes: payload.additional_processes});
+  form.elements.advanced_json.value = Object.keys(extra).length ? JSON.stringify(extra, null, 2) : "";
+  if (Object.keys(extra).length) form.querySelector("details").open = true;
+}
+
+async function submitServiceEvent(event) {
+  event.preventDefault();
+  let payload;
+  try { payload = buildServicePayload(); } catch (error) { return toast(error.message, true); }
+  const type = serviceFormType();
+  const editing = state.editingEvent;
+  const body = {headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)};
+  const button = $("#r2000-submit");
+  button.disabled = true;
+  try {
+    const result = !editing
+      ? await api(`/api/v1/events/${type.toLowerCase().replace("-", "")}`, {method:"POST", ...body})
+      : editing.mode === "correct"
+        ? await api(`/api/v1/events/${editing.id}/correction`, {method:"POST", ...body})
+        : await api(`/api/v1/events/${editing.id}`, {method:"PUT", ...body});
+    if (editing) cancelEdit(false);
+    toast(`${result.event_type} validado e XML gerado. Ele aparece em Pendências para assinar e enviar.`);
+    await Promise.all([loadEvents(), loadAllEvents(), loadPipeline()]);
+    showView(`list-${type.toLowerCase().replace("-", "")}`);
+    if (state.listRows?.length) searchEventList();
+  } catch (error) {
+    toast(`Não foi possível gerar o evento: ${error.message}`, true);
+  } finally { button.disabled = false; }
 }
 
 /* Painel de pendentes: esteira Assinar → Montar lote → Transmitir → Retorno */
@@ -1313,6 +1530,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#import-report").addEventListener("click",downloadImportReport);
   $("#import-transmit-all").addEventListener("click",transmitAllImported);
   $("#back-button").addEventListener("click",goBack);
+  $("#list-filters").addEventListener("submit",searchEventList);
+  $("#list-clear").addEventListener("click",()=>{$("#list-filters").reset();$("#list-summary").textContent="";});
+  $("#list-new").addEventListener("click",()=>{const config=EVENT_LISTS[state.listView];if(config?.newView)showView(config.newView);});
+  $("#r2000-form").addEventListener("submit",submitServiceEvent);
+  $("#add-invoice").addEventListener("click",()=>addInvoice());
   window.addEventListener("popstate",event=>{navigationDepth=Math.max(0,navigationDepth-1);showView(event.state?.view||location.hash.slice(1)||"dashboard",{push:false});});
   $("#exclude-selected").addEventListener("click",excludeSelected);
   $("#event-detail-exclude").addEventListener("click",()=>state.eventDetail && requestExclusion([state.eventDetail.id]));

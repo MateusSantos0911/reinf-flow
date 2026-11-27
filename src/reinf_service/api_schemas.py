@@ -30,6 +30,7 @@ class EventListResponse(EventResponse):
     excluded: bool = False
     receipt_number: str | None = None
     editable: bool = False
+    document: str | None = None
 
 
 class BatchCreateRequest(StrictModel):
@@ -37,7 +38,7 @@ class BatchCreateRequest(StrictModel):
 
 
 class PipelineGroupRequest(StrictModel):
-    event_type: Literal["R-1000", "R-4010", "R-4020", "R-4099", "R-9000"]
+    event_type: Literal["R-1000", "R-2010", "R-2020", "R-4010", "R-4020", "R-4099", "R-9000"]
     taxpayer_number: str = Field(pattern=r"^[0-9A-Z]{8,14}$")
     period: str = Field(pattern=r"^20[1-9][0-9]-(0[1-9]|1[0-2])$")
     environment: Literal[1, 2]

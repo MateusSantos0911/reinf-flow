@@ -19,8 +19,8 @@ def test_interface_and_template_are_served():
     assert 'id="batch-filter-receipt"' in interface.text
     assert 'id="export-batches"' in interface.text
     assert "<th>Recibo</th>" in interface.text
-    for event_view in ("r1000", "r4010", "r4020", "r4099"):
-        assert f'data-view="{event_view}"' in interface.text
+    for event_view in ("r1000", "r2010", "r2020", "r4010", "r4020", "r4099", "r9000"):
+        assert f'data-view="list-{event_view}"' in interface.text
     assert 'data-view="new-event"' not in interface.text
     assert 'id="view-r4000-event"' in interface.text
     assert 'id="view-r4099"' in interface.text
@@ -32,8 +32,10 @@ def test_interface_and_template_are_served():
     # Logout answers 204 with a JSON content type and no body; api() must not parse it.
     assert 'response.status === 204 ? ""' in script.text
     assert 'id="menu-toggle"' in interface.text
-    # Manual registration is hidden from the menu (screens stay reachable for Editar/Corrigir).
-    assert '<div id="manual-menu" class="hidden" aria-hidden="true">' in interface.text
+    # Events have their own menu group; each opens a search screen with "Novo evento".
+    assert '<p class="menu-group">Eventos</p>' in interface.text
+    assert 'id="view-event-list"' in interface.text and 'id="list-new"' in interface.text
+    assert 'id="view-r2000-event"' in interface.text
     # Naive UTC timestamps from SQLite must not be read as local time.
     assert "function parseServerDate(value)" in script.text
     assert 'timeZone:"America/Sao_Paulo"' in script.text

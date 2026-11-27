@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reinf Flow — Mensageria EFD-Reinf · PGE-RJ</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261127-3">
+  <link rel="stylesheet" href="/static/app.css?v=20261127-4">
 </head>
 <body>
   <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -41,15 +41,15 @@
           <button class="nav-item sub" data-view="pipeline"><svg class="icon"><use href="#i-flow"/></svg>Pendências<span class="nav-count hidden" id="nav-pending-count"></span></button>
           <button class="nav-item sub" data-view="batches"><svg class="icon"><use href="#i-send"/></svg>Lotes e recibos</button>
           <button class="nav-item sub" data-view="monitor"><svg class="icon"><use href="#i-alert"/></svg>Monitor de falhas<span class="nav-count danger hidden" id="nav-failure-count"></span></button>
-          <button class="nav-item sub" data-view="events"><svg class="icon"><use href="#i-file"/></svg>Eventos e XMLs</button>
-          <!-- Cadastro manual escondido do menu: as telas seguem disponíveis para Editar/Corrigir e para o R-1000 (Administração). -->
-          <div id="manual-menu" class="hidden" aria-hidden="true">
-          <p class="menu-group">Cadastro manual (exceções)</p>
-          <button class="nav-item sub" data-view="r4010" tabindex="-1"><svg class="icon"><use href="#i-person"/></svg>R-4010 · Pessoa física</button>
-          <button class="nav-item sub" data-view="r4020" tabindex="-1"><svg class="icon"><use href="#i-briefcase"/></svg>R-4020 · Pessoa jurídica</button>
-          <button class="nav-item sub" data-view="r4099" tabindex="-1"><svg class="icon"><use href="#i-lock"/></svg>R-4099 · Fechamento</button>
-          <button class="nav-item sub" data-view="r1000" tabindex="-1"><svg class="icon"><use href="#i-building"/></svg>R-1000 · Contribuinte</button>
-          </div>
+          <button class="nav-item sub" data-view="events"><svg class="icon"><use href="#i-file"/></svg>Todos os eventos e XMLs</button>
+          <p class="menu-group">Eventos</p>
+          <button class="nav-item sub" data-view="list-r1000"><svg class="icon"><use href="#i-building"/></svg>R-1000 · Contribuinte</button>
+          <button class="nav-item sub" data-view="list-r2010"><svg class="icon"><use href="#i-briefcase"/></svg>R-2010 · Serviços tomados</button>
+          <button class="nav-item sub" data-view="list-r2020"><svg class="icon"><use href="#i-briefcase"/></svg>R-2020 · Serviços prestados</button>
+          <button class="nav-item sub" data-view="list-r4010"><svg class="icon"><use href="#i-person"/></svg>R-4010 · Pessoa física</button>
+          <button class="nav-item sub" data-view="list-r4020"><svg class="icon"><use href="#i-briefcase"/></svg>R-4020 · Pessoa jurídica</button>
+          <button class="nav-item sub" data-view="list-r4099"><svg class="icon"><use href="#i-lock"/></svg>R-4099 · Fechamento</button>
+          <button class="nav-item sub" data-view="list-r9000"><svg class="icon"><use href="#i-alert"/></svg>R-9000 · Exclusões</button>
           <p class="menu-group">Sistema</p>
           <button class="nav-item sub" data-view="settings"><svg class="icon"><use href="#i-gear"/></svg>Administração</button>
         </nav>
@@ -73,6 +73,7 @@
     </div>
 
     <div id="toast" class="toast" role="status"></div>
+    <div id="edit-banner" class="pge-alert info edit-banner hidden"><svg class="icon"><use href="#i-info"/></svg><span id="edit-banner-text"></span><button type="button" class="btn secondary" id="cancel-edit">Cancelar edição</button></div>
 
     <section id="view-dashboard" class="view active">
       <div id="restricted-notice" class="pge-alert info"><svg class="icon"><use href="#i-info"/></svg><span><strong>Ambiente de produção restrita.</strong> Os envios servem para teste e não têm valor fiscal.</span></div>
@@ -155,7 +156,6 @@
     </section>
 
     <section id="view-r4000-event" class="view">
-      <div id="edit-banner" class="pge-alert info edit-banner hidden"><svg class="icon"><use href="#i-info"/></svg><span id="edit-banner-text"></span><button type="button" class="btn secondary" id="cancel-edit">Cancelar edição</button></div>
       <div class="stepper"><span class="active">1 <b>Identificação</b></span><i></i><span>2 <b>Pagamentos</b></span><i></i><span>3 <b>Revisão e XML</b></span></div>
       <form id="event-form" data-event-type="R-4010" aria-describedby="event-required-note beneficiary-info">
         <article class="card form-section">
@@ -313,6 +313,74 @@
       </article>
     </section>
 
+    <section id="view-event-list" class="view">
+      <article class="card">
+        <div class="card-head"><div><p class="eyebrow" id="list-code">R-4010</p><h3 id="list-title">Eventos</h3><p class="muted" id="list-description"></p></div><button type="button" class="btn primary" id="list-new">＋ Novo evento</button></div>
+        <form id="list-filters" class="filters list-filters">
+          <label class="filter-field"><span id="list-document-label">CPF / CNPJ</span><input name="document" placeholder="Somente números" inputmode="numeric" maxlength="20"></label>
+          <label class="filter-field"><span>Competência</span><input name="period" type="month"></label>
+          <label class="filter-field"><span>Situação</span><select name="status"><option value="">Todas</option><option value="generated">Aguardando assinatura</option><option value="signed">Assinado</option><option value="batched">Em lote</option><option value="submitted">Transmitido</option><option value="processing">Processando</option><option value="accepted">Aceito</option><option value="rejected">Rejeitado</option><option value="technical_error">Erro técnico</option></select></label>
+          <label class="filter-field"><span>Nº do recibo</span><input name="receipt" maxlength="52" placeholder="Parte do número"></label>
+          <div class="list-filter-actions"><button type="submit" class="btn primary">Pesquisar</button><button type="button" class="btn secondary" id="list-clear">Limpar</button></div>
+        </form>
+        <p class="marks-legend"><strong>Marcas:</strong> <span><b>Exc.</b> excluído na Receita</span><span><b>Rec.</b> tem recibo</span><span><b>Val.</b> XML assinado e validado no leiaute oficial</span></p>
+        <p class="filter-summary" id="list-summary"></p>
+        <div class="table-wrap"><table><thead><tr><th id="list-document-column">Documento</th><th>Competência</th><th>Identificação</th><th>Situação</th><th class="mark" title="Excluído na Receita">Exc.</th><th class="mark" title="Tem recibo">Rec.</th><th class="mark" title="XML assinado e validado no leiaute oficial">Val.</th><th>Ações</th></tr></thead><tbody id="list-results"></tbody></table></div>
+      </article>
+    </section>
+
+    <section id="view-r2000-event" class="view">
+      <form id="r2000-form" data-event-type="R-2010" novalidate>
+        <article class="card form-section">
+          <div class="card-head"><div><p class="eyebrow" id="r2000-code">R-2010</p><h2 id="r2000-title">Serviços tomados</h2><p class="muted" id="r2000-description"></p></div><span class="badge warn">Produção restrita</span></div>
+          <p class="required-note"><span class="required-note-mark" aria-hidden="true">*</span><strong>Campo obrigatório</strong><span class="required-note-condition">Os totais são calculados a partir das notas</span></p>
+        </article>
+
+        <article class="card form-section">
+          <div class="section-title"><span>1</span><div><h3>Evento e contribuinte</h3><p>Competência, ambiente e quem declara.</p></div></div>
+          <div class="form-grid four">
+            <label><span class="field-caption">Competência <em class="required-marker" aria-hidden="true">*</em></span><input name="period" type="month" required></label>
+            <label><span class="field-caption">Ambiente <em class="required-marker" aria-hidden="true">*</em></span><select name="environment" required><option value="2">Produção restrita</option><option value="1">Produção</option></select></label>
+            <label><span class="field-caption">Tipo de envio <em class="required-marker" aria-hidden="true">*</em></span><select name="rectification" required><option value="1">Original</option><option value="2">Retificação</option></select></label>
+            <label><span class="field-caption">Recibo anterior</span><small class="field-condition">Obrigatório na retificação</small><input name="previous_receipt" maxlength="52"></label>
+            <label id="r2000-contributor-type"><span class="field-caption">Tipo de inscrição <em class="required-marker" aria-hidden="true">*</em></span><select name="contributor_type" required><option value="1">CNPJ</option><option value="2">CPF</option></select></label>
+            <label><span class="field-caption">CNPJ raiz / CPF <em class="required-marker" aria-hidden="true">*</em></span><input name="contributor_number" required placeholder="00000000"></label>
+            <label>Identificador interno<input name="external_id" maxlength="100" placeholder="Opcional"></label>
+            <label><span class="field-caption">Obra de construção civil <em class="required-marker" aria-hidden="true">*</em></span><select name="works_indicator" required><option value="0">Não é obra</option><option value="1">Obra de terceiros (empreitada total)</option><option value="2">Obra própria (empreitada parcial)</option></select></label>
+          </div>
+        </article>
+
+        <article class="card form-section">
+          <div class="section-title"><span>2</span><div><h3 id="r2000-parties-title">Estabelecimento e prestador</h3><p id="r2000-parties-hint">Quem contratou e quem prestou o serviço.</p></div></div>
+          <div class="form-grid four">
+            <label class="r2010-only"><span class="field-caption">Estabelecimento tomador <em class="required-marker" aria-hidden="true">*</em></span><select name="establishment_type"><option value="1">CNPJ</option><option value="4">CNO (obra)</option></select></label>
+            <label class="r2010-only"><span class="field-caption">Número do estabelecimento <em class="required-marker" aria-hidden="true">*</em></span><input name="establishment_number" placeholder="14 dígitos (CNPJ) ou 12 (CNO)"></label>
+            <label class="r2010-only"><span class="field-caption">CNPJ do prestador <em class="required-marker" aria-hidden="true">*</em></span><input name="provider_cnpj" maxlength="14" placeholder="00000000000000"></label>
+            <label class="r2010-only"><span class="field-caption">Prestador na CPRB?</span><select name="cprb"><option value="0">Não</option><option value="1">Sim (contribui sobre a receita bruta)</option></select></label>
+            <label class="r2020-only"><span class="field-caption">CNPJ do estabelecimento prestador <em class="required-marker" aria-hidden="true">*</em></span><input name="establishment_cnpj" maxlength="14" placeholder="00000000000000"></label>
+            <label class="r2020-only"><span class="field-caption">Tomador <em class="required-marker" aria-hidden="true">*</em></span><select name="taker_type"><option value="1">CNPJ</option><option value="4">CNO (obra)</option></select></label>
+            <label class="r2020-only"><span class="field-caption">Número do tomador <em class="required-marker" aria-hidden="true">*</em></span><input name="taker_number" placeholder="14 dígitos (CNPJ) ou 12 (CNO)"></label>
+          </div>
+        </article>
+
+        <article class="card form-section">
+          <div class="section-title between"><div class="section-title"><span>3</span><div><h3>Notas fiscais</h3><p>Uma nota por cartão; cada nota tem de 1 a 9 tipos de serviço (Tabela 06).</p></div></div><button type="button" class="btn secondary" id="add-invoice">＋ Adicionar nota</button></div>
+          <div id="invoices"></div>
+          <div class="r2000-totals" id="r2000-totals"></div>
+        </article>
+
+        <article class="card form-section">
+          <details>
+            <summary><strong>Processos e campos raros</strong><span>Processos de não retenção e valores específicos por tipo de serviço</span></summary>
+            <p class="muted">Informe em JSON só quando houver. Ex.: {"main_processes": [{"process_type": 1, "process_number": "123", "amount": "50.00"}]}</p>
+            <label>JSON avançado<textarea name="advanced_json" rows="5" spellcheck="false"></textarea></label>
+          </details>
+        </article>
+
+        <div class="sticky-actions"><button type="submit" class="btn primary large" id="r2000-submit">Validar e gerar XML</button></div>
+      </form>
+    </section>
+
     <section id="view-events" class="view">
       <article class="card">
         <div class="card-head"><div><p class="muted">A abertura mostra somente eventos novos, aguardando assinatura. Use os filtros para consultar eventos que já seguiram no processo.</p></div><div class="inline-actions"><button class="btn secondary" id="exclude-selected" title="Gera um R-9000 para cada evento aceito selecionado">Solicitar exclusão</button><button class="btn secondary" id="sign-selected">Assinar selecionados</button><button class="btn primary" id="batch-selected">Criar lote</button></div></div>
@@ -441,6 +509,28 @@
     <div class="footer-copy"><span id="footer-year">2026</span> © Copyright - Todos os direitos reservados.</div>
   </footer>
 
+  <template id="invoice-template">
+    <article class="payment-card invoice-card">
+      <div class="payment-head"><strong>Nota <span class="invoice-number">1</span></strong><button type="button" class="link-button remove-invoice">Remover nota</button></div>
+      <div class="form-grid four">
+        <label><span class="field-caption">Série <em class="required-marker" aria-hidden="true">*</em></span><input data-invoice="series" maxlength="5" required></label>
+        <label><span class="field-caption">Número <em class="required-marker" aria-hidden="true">*</em></span><input data-invoice="number" maxlength="15" required></label>
+        <label><span class="field-caption">Data de emissão <em class="required-marker" aria-hidden="true">*</em></span><input data-invoice="issue_date" type="date" required></label>
+        <label><span class="field-caption">Valor bruto <em class="required-marker" aria-hidden="true">*</em></span><input data-invoice="gross_amount" type="number" step="0.01" min="0" required></label>
+        <label class="span-4">Observação<input data-invoice="observation" maxlength="250"></label>
+      </div>
+      <div class="services"></div>
+      <button type="button" class="link-button add-service">＋ Tipo de serviço</button>
+    </article>
+  </template>
+  <template id="service-template">
+    <div class="form-grid four service-row">
+      <label><span class="field-caption">Tipo de serviço <em class="required-marker" aria-hidden="true">*</em></span><input data-service="service_type" pattern="[0-9]{9}" maxlength="9" inputmode="numeric" placeholder="100000003" required></label>
+      <label><span class="field-caption">Base da retenção <em class="required-marker" aria-hidden="true">*</em></span><input data-service="base_amount" type="number" step="0.01" min="0" required></label>
+      <label><span class="field-caption">Valor retido (11%) <em class="required-marker" aria-hidden="true">*</em></span><input data-service="retention_amount" type="number" step="0.01" min="0" required></label>
+      <label>Adicional (aposentadoria especial)<input data-service="additional_amount" type="number" step="0.01" min="0"></label>
+    </div>
+  </template>
   <template id="payment-template">
     <div class="payment-card">
       <div class="payment-head"><strong>Pagamento <span class="payment-number"></span></strong><button type="button" class="icon-button remove-payment">Remover</button></div>
@@ -448,6 +538,6 @@
       <details class="advanced-payment"><summary><strong>Dados avançados deste pagamento</strong><span>RRA, deduções, processos, exterior ou SCP/FCI</span></summary><label>JSON avançado<textarea class="payment-advanced-json" rows="6" spellcheck="false" placeholder='{"deductions": [], "exempt_income": [], "rra": null}'></textarea></label></details>
     </div>
   </template>
-  <script src="/static/app.js?v=20261127-4" defer></script>
+  <script src="/static/app.js?v=20261127-5" defer></script>
 </body>
 </html>

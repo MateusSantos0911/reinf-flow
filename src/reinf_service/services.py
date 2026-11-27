@@ -25,6 +25,7 @@ from .models import (
     ReferenceCode,
 )
 from .r1000 import R1000Request, build_r1000
+from .r2000 import R2010Request, R2020Request, build_r2010, build_r2020
 from .reinf_client import ReinfClient
 from .response_parser import parse_reinf_response
 from .rule_engine import get_rule_engine
@@ -75,7 +76,13 @@ def _validate_business_rules(event_type: str, request) -> None:
 def create_event(
     session: Session,
     event_type: str,
-    request: R1000Request | R4010Request | R4020Request | R4099Request | R9000Request,
+    request: R1000Request
+    | R2010Request
+    | R2020Request
+    | R4010Request
+    | R4020Request
+    | R4099Request
+    | R9000Request,
     certificate: A1Certificate | None,
 ) -> Event:
     existing = None
@@ -112,6 +119,8 @@ def create_event(
         "R-4020": build_r4020,
         "R-4099": build_r4099,
         "R-9000": build_r9000,
+        "R-2010": build_r2010,
+        "R-2020": build_r2020,
     }
     try:
         unsigned = builders[event_type](request, event_xml_id)

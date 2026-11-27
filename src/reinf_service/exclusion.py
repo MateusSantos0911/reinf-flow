@@ -18,7 +18,7 @@ from .history import EXCLUDED_RECEIPT_STATUSES, event_flags, record_event_histor
 from .models import Batch, BatchEvent, BatchStatus, Event, EventStatus, Job, JobStatus, Receipt
 from .services import create_event
 
-EXCLUDABLE_TYPES = {"R-4010", "R-4020"}
+EXCLUDABLE_TYPES = {"R-2010", "R-2020", "R-4010", "R-4020"}
 FAILED_EVENT_STATUSES = {EventStatus.REJECTED.value, EventStatus.TECHNICAL_ERROR.value}
 FAILED_BATCH_STATUSES = {
     BatchStatus.REJECTED.value,

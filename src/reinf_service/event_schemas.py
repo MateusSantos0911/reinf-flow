@@ -303,7 +303,7 @@ RECEIPT_PATTERN = r"^[0-9]{1,18}-[0-9]{2}-[0-9]{4}-([0-9]{4}|[0-9]{6})-[0-9]{1,1
 
 
 class ExclusionInfo(StrictModel):
-    event_type: Literal["R-4010", "R-4020"]
+    event_type: Literal["R-2010", "R-2020", "R-4010", "R-4020"]
     receipt_number: str = Field(pattern=RECEIPT_PATTERN)
 
 

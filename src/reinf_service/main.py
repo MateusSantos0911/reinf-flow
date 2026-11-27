@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
@@ -52,7 +53,7 @@ from .db import Base, engine, get_session
 from .event_schemas import R4010Request, R4020Request, R4099Request
 from .excel_export import build_batches_workbook
 from .exclusion import monitor_summary, request_exclusions
-from .history import event_details, event_flags, record_event_history
+from .history import event_details, event_flags, primary_document, record_event_history
 from .import_flow import prepare_events
 from .import_report import BRASILIA, build_import_report
 from .models import (
@@ -69,6 +70,7 @@ from .models import (
 from .pipeline import batch_group, build_summary, sign_group
 from .preflight import refresh_r1000_preflight
 from .r1000 import R1000Request
+from .r2000 import R2010Request, R2020Request
 from .reinf_client import ReinfClient
 from .rule_engine import get_rule_engine
 from .schema_catalog import SchemaReleaseUnavailable, get_schema_catalog
@@ -155,6 +157,7 @@ def to_event_list_response(event: Event) -> EventListResponse:
         error_message=event.error_message,
         created_at=event.created_at,
         **event_flags(event),
+        document=primary_document(event),
     )
 
 
@@ -389,13 +392,46 @@ def post_r4099(payload: R4099Request, session: SessionDep) -> EventResponse:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@app.post("/api/v1/events/r2010", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
+def post_r2010(payload: R2010Request, session: SessionDep) -> EventResponse:
+    try:
+        return to_event_response(create_event(session, "R-2010", payload, None))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/events/r2020", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
+def post_r2020(payload: R2020Request, session: SessionDep) -> EventResponse:
+    try:
+        return to_event_response(create_event(session, "R-2020", payload, None))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _event_documents(event: Event) -> set[str]:
+    """Documentos de um evento usados na pesquisa (CPF/CNPJ de beneficiário, prestador etc.)."""
+    payload = event.payload or {}
+    values = {
+        event.taxpayer_number,
+        payload.get("beneficiary_cpf"),
+        payload.get("beneficiary_cnpj"),
+        payload.get("provider_cnpj"),
+        payload.get("establishment_cnpj"),
+        (payload.get("establishment") or {}).get("registration_number"),
+        (payload.get("taker") or {}).get("registration_number"),
+    }
+    return {str(value) for value in values if value}
+
+
 @app.get("/api/v1/events", response_model=list[EventListResponse])
 def list_events(
     session: SessionDep,
-    event_type: Annotated[str | None, Query(pattern=r"^R-(1000|4010|4020|4099|9000)$")] = None,
+    event_type: Annotated[str | None, Query(pattern=r"^R-(1000|2010|2020|4010|4020|4099|9000)$")] = None,
     event_status: Annotated[str | None, Query(alias="status")] = None,
     period: Annotated[str | None, Query(pattern=r"^20[1-9][0-9]-(0[1-9]|1[0-2])$")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    document: Annotated[str | None, Query(max_length=20)] = None,
+    receipt: Annotated[str | None, Query(max_length=52)] = None,
 ) -> list[EventListResponse]:
     query = select(Event).options(selectinload(Event.receipts), selectinload(Event.batches))
     if event_type:
@@ -404,8 +440,21 @@ def list_events(
         query = query.where(Event.status == event_status)
     if period:
         query = query.where(Event.period == period)
-    rows = session.scalars(query.order_by(Event.created_at.desc()).limit(limit))
-    return [to_event_list_response(event) for event in rows]
+    digits = re.sub(r"[^0-9A-Za-z]", "", document or "").upper()
+    receipt_text = (receipt or "").strip()
+    if not digits and not receipt_text:
+        rows = session.scalars(query.order_by(Event.created_at.desc()).limit(limit))
+        return [to_event_list_response(event) for event in rows]
+    found = []
+    for event in session.scalars(query.order_by(Event.created_at.desc()).limit(5000)):
+        if digits and not any(digits in value for value in _event_documents(event)):
+            continue
+        if receipt_text and not any(receipt_text in item.receipt_number for item in event.receipts):
+            continue
+        found.append(to_event_list_response(event))
+        if len(found) >= limit:
+            break
+    return found
 
 
 @app.get("/api/v1/events/{event_id}", response_model=EventResponse)
@@ -429,6 +478,8 @@ EDIT_MODELS = {
     "R-4010": R4010Request,
     "R-4020": R4020Request,
     "R-4099": R4099Request,
+    "R-2010": R2010Request,
+    "R-2020": R2020Request,
 }
 
 
@@ -743,7 +794,7 @@ def list_batches(
 def export_batches_xlsx(
     session: SessionDep,
     _local_access: Annotated[None, Depends(require_local_request)],
-    event_type: Annotated[str | None, Query(pattern=r"^R-(1000|4010|4020|4099|9000)$")] = None,
+    event_type: Annotated[str | None, Query(pattern=r"^R-(1000|2010|2020|4010|4020|4099|9000)$")] = None,
     batch_status: Annotated[str | None, Query(alias="status")] = None,
     period: Annotated[str | None, Query(pattern=r"^20[1-9][0-9]-(0[1-9]|1[0-2])$")] = None,
     receipt: Annotated[str | None, Query(pattern=r"^(with|without)$")] = None,
