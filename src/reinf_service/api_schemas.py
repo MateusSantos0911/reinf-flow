@@ -127,3 +127,8 @@ class ImportResult(StrictModel):
     failed: int
     event_ids: list[UUID]
     errors: list[dict]
+    existing: list[dict] = Field(default_factory=list)
+
+
+class ImportPrepareRequest(StrictModel):
+    event_ids: list[UUID] = Field(min_length=1, max_length=5000)

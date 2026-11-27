@@ -1,8 +1,8 @@
-const state = { events: [], allEvents: [], batches: [], pipeline: null, eventDetail: null, editingEvent: null, monitor: null, health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
+const state = { events: [], allEvents: [], batches: [], pipeline: null, eventDetail: null, editingEvent: null, monitor: null, importEventIds: [], importBatches: [], health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
 const eventTypeByView = {r4010:"R-4010",r4020:"R-4020"};
 const roleNames = {admin:"Administrador",operator:"Operador",viewer:"Visualizador"};
-const subtitles = {dashboard:"Aqui você gera, assina, transmite e acompanha os eventos da EFD-Reinf da PGE-RJ.",pipeline:"O que falta fazer, etapa por etapa, até o recibo da Receita.",monitor:"Rejeições, lotes com erro e falhas de comunicação com a Receita.",r1000:"Cadastro do contribuinte, pré-requisito dos demais eventos.",r4010:"Pagamentos e créditos a pessoas físicas.",r4020:"Pagamentos e créditos a pessoas jurídicas.",r4099:"Fechamento ou reabertura da série R-4000 por competência.",import:"Pagamentos do R-4010 em uma única planilha.",events:"Eventos gerados, assinatura e criação de lotes.",batches:"Protocolos, recibos e retornos da Receita.",settings:"Empresa, certificado A1, usuários e auditoria."};
-const titles = {dashboard:"Bem-vindo ao Reinf Flow",pipeline:"Pendências",monitor:"Monitor de falhas",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar planilha",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
+const subtitles = {dashboard:"Mensageria da EFD-Reinf da PGE-RJ: importe, envie e acompanhe os eventos.",pipeline:"O que falta fazer, etapa por etapa, até o recibo da Receita.",monitor:"Rejeições, lotes com erro e falhas de comunicação com a Receita.",r1000:"Cadastro do contribuinte, pré-requisito dos demais eventos.",r4010:"Pagamentos e créditos a pessoas físicas.",r4020:"Pagamentos e créditos a pessoas jurídicas.",r4099:"Fechamento ou reabertura da série R-4000 por competência.",import:"Importe, valide e envie os eventos numa tela só.",events:"Eventos gerados, assinatura e criação de lotes.",batches:"Protocolos, recibos e retornos da Receita.",settings:"Empresa, certificado A1, usuários e auditoria."};
+const titles = {dashboard:"Bem-vindo ao Reinf Flow",pipeline:"Pendências",monitor:"Monitor de falhas",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar e enviar",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
 const statusNames = {draft:"Rascunho",generated:"Aguardando assinatura",signed:"Assinado",queued:"Na fila",batched:"Em lote",submitted:"Transmitido",processing:"Processando",accepted:"Aceito",rejected:"Rejeitado",technical_error:"Erro técnico",created:"Criado",processed:"Processado",partial:"ERRO",active:"Ativo"};
 
 const $ = (selector, root=document) => root.querySelector(selector);
@@ -93,7 +93,12 @@ function validateForm(form) {
   return valid;
 }
 
-function showView(name) {
+function showView(name, options={}) {
+  if (!titles[name]) name = "dashboard";
+  if (options.push !== false && location.hash !== `#${name}`) {
+    history.pushState({view: name}, "", `#${name}`);
+    navigationDepth += 1;
+  }
   if (state.editingEvent && state.editingEvent.view !== name) cancelEdit(false);
   const eventType = eventTypeByView[name];
   const targetView = eventType ? "r4000-event" : name;
@@ -110,6 +115,7 @@ function showView(name) {
   $$(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === name));
   $("#page-title").textContent = titles[name];
   $("#page-subtitle").textContent = subtitles[name] || "";
+  updateBackButton(name);
   toggleMenu(false);
   if (name === "pipeline") loadPipeline();
   if (name === "monitor") loadMonitor();
@@ -653,6 +659,138 @@ async function loadMonitor() {
   } catch (error) { toast(`Não foi possível carregar o monitor: ${error.message}`, true); }
 }
 
+/* Importar e enviar numa tela só: importar e validar → preparar lotes → transmitir */
+function setImportStep(step) {
+  [1, 2, 3].forEach(number => {
+    const item = $(`#import-step-${number}`);
+    item.classList.toggle("done", number < step);
+    item.classList.toggle("current", number === step);
+  });
+}
+
+async function importWorkbook(event) {
+  event.preventDefault();
+  const file = $("#import-file").files[0];
+  if (!file) return;
+  const button = $("#import-form button[type=submit]");
+  const form = new FormData();
+  form.append("file", file);
+  button.disabled = true;
+  button.textContent = "Importando…";
+  state.importBatches = [];
+  renderImportBatches();
+  try {
+    const result = await api("/api/v1/import/events", {method:"POST", body:form});
+    state.importEventIds = result.event_ids;
+    const existing = result.existing || [];
+    $("#import-summary").classList.remove("hidden");
+    $("#import-summary").innerHTML = `
+      <div class="ok"><strong>${result.imported}</strong><span>evento(s) validado(s) e prontos para envio</span></div>
+      <div class="${result.failed ? "bad" : ""}"><strong>${result.failed}</strong><span>linha(s) com problema</span></div>
+      <div><strong>${existing.length}</strong><span>já importado(s) antes (ignorado(s))</span></div>`;
+    $("#import-errors").classList.toggle("hidden", !result.errors.length);
+    $("#import-errors-body").innerHTML = result.errors.map(item => `<tr><td>${escapeHtml(item.row ?? "?")}</td><td>${escapeHtml(item.external_id || "—")}</td><td class="error-sample">${escapeHtml(item.message)}</td></tr>`).join("");
+    const ready = result.event_ids.length;
+    $("#import-prepare").disabled = !ready || !canOperate();
+    $("#import-prepare-info").textContent = ready
+      ? `${ready} evento(s) desta importação aguardando assinatura.`
+      : "Nenhum evento novo para preparar. Corrija as linhas com problema e importe de novo.";
+    setImportStep(ready ? 2 : 1);
+    toast(result.imported ? `${result.imported} evento(s) importado(s) e validado(s).` : existing.length ? `Nenhum evento novo: ${existing.length} já tinham sido importados.` : "Nenhum evento importado.", !result.imported);
+    await Promise.all([loadEvents(), loadAllEvents(), loadPipeline()]);
+  } catch (error) {
+    $("#import-summary").classList.remove("hidden");
+    $("#import-summary").innerHTML = `<div class="bad wide"><strong>Planilha não importada</strong><span>${escapeHtml(error.message)}</span></div>`;
+    $("#import-errors").classList.add("hidden");
+    setImportStep(1);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Importar e validar";
+  }
+}
+
+async function prepareImport() {
+  const ids = state.importEventIds || [];
+  if (!ids.length) return;
+  if (!window.confirm(`Assinar ${ids.length} evento(s) com o certificado A1 e montar os lotes? Nada será transmitido agora.`)) return;
+  const button = $("#import-prepare");
+  button.disabled = true;
+  button.textContent = "Preparando…";
+  try {
+    const result = await api("/api/v1/import/prepare", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({event_ids: ids})});
+    state.importBatches = result.batches;
+    state.importEventIds = [];
+    $("#import-prepare-info").textContent = `${result.signed} evento(s) assinado(s) e ${result.batches.length} lote(s) montado(s).`;
+    setImportStep(3);
+    renderImportBatches();
+    toast(`${result.batches.length} lote(s) pronto(s) para transmitir.`);
+  } catch (error) {
+    toast(`Preparação: ${error.message}`, true);
+    $("#import-prepare-info").textContent = `Não foi possível preparar: ${error.message}`;
+    button.disabled = false;
+  } finally {
+    button.textContent = "Assinar e montar lotes";
+    await Promise.all([loadEvents(), loadAllEvents(), loadPipeline(), loadBatches()]);
+  }
+}
+
+function renderImportBatches() {
+  const body = $("#import-batches");
+  const batches = state.importBatches || [];
+  const pending = batches.filter(batch => ["created", "queued", "submitted", "processing"].includes(batch.status));
+  $("#import-transmit-all").disabled = !pending.length || !canOperate();
+  body.innerHTML = batches.length ? batches.map(batch => {
+    const done = !["created", "queued", "submitted", "processing"].includes(batch.status);
+    const label = ["submitted", "processing"].includes(batch.status) ? "Consultar retorno" : "Transmitir";
+    const action = done || !canOperate() ? "" : `<button type="button" class="btn primary import-transmit" data-batch-id="${batch.id}" data-environment="${batch.environment}">${label}</button>`;
+    return `<tr><td><code>${escapeHtml(batch.id.slice(0, 8))}</code></td><td>${batch.event_types.map(type => `<span class="event-type-chip">${escapeHtml(type)}</span>`).join(" ")}</td><td>${escapeHtml(batch.periods.join(", "))}</td><td class="num">${batch.count}</td><td>${statusLabel(batch.status)}</td><td class="row-actions">${action}<button type="button" class="btn secondary import-details" data-batch-id="${batch.id}">Detalhes</button></td></tr>`;
+  }).join("") : '<tr><td colspan="6" class="empty">Os lotes preparados aparecem aqui.</td></tr>';
+  $$(".import-transmit", body).forEach(button => button.addEventListener("click", async () => { await transmitBatch(button); syncImportBatches(); }));
+  $$(".import-details", body).forEach(button => button.addEventListener("click", () => openBatchDetails(button.dataset.batchId)));
+}
+
+function syncImportBatches() {
+  const byId = Object.fromEntries((state.batches || []).map(batch => [batch.id, batch]));
+  state.importBatches = (state.importBatches || []).map(batch => byId[batch.id] ? {...batch, status: byId[batch.id].status} : batch);
+  renderImportBatches();
+}
+
+async function transmitAllImported() {
+  const pending = (state.importBatches || []).filter(batch => ["created", "queued", "submitted", "processing"].includes(batch.status));
+  if (!pending.length) return;
+  const environment = pending[0].environment === 2 ? "restricted" : "production";
+  const label = environment === "restricted" ? "PRODUÇÃO RESTRITA" : "PRODUÇÃO";
+  if (pending.some(batch => batch.environment !== pending[0].environment)) return toast("Há lotes de ambientes diferentes; transmita um por vez.", true);
+  if (!window.confirm(`Confirma a transmissão de ${pending.length} lote(s) para ${label}?`)) return;
+  const button = $("#import-transmit-all");
+  button.disabled = true;
+  button.textContent = "Transmitindo…";
+  let ok = 0;
+  for (const batch of pending) {
+    try {
+      await api(`/api/v1/batches/${batch.id}/transmit`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({confirmation: environment})});
+      ok += 1;
+    } catch (error) {
+      toast(`Lote ${batch.id.slice(0, 8)}: ${error.message}`, true);
+      break;
+    }
+  }
+  button.textContent = "Transmitir todos";
+  await Promise.all([loadBatches(), loadEvents(), loadAllEvents(), loadPipeline()]);
+  syncImportBatches();
+  if (ok) toast(`${ok} lote(s) transmitido(s). Acompanhe os recibos na tabela.`);
+}
+
+/* Botão Voltar e navegação pelo histórico do navegador */
+let navigationDepth = 0;
+function updateBackButton(name) {
+  $("#back-button").classList.toggle("hidden", name === "dashboard");
+}
+function goBack() {
+  if (navigationDepth > 0) history.back();
+  else showView("dashboard");
+}
+
 /* Painel de pendentes: esteira Assinar → Montar lote → Transmitir → Retorno */
 const environmentNames = {1:"Produção", 2:"Produção restrita"};
 
@@ -905,11 +1043,6 @@ function selectedEventIds() { return $$(".event-check:checked").map(item => item
 async function signSelected() { const ids=selectedEventIds(); const signable=state.events.filter(item=>ids.includes(item.id)&&item.status==="generated"); if(!signable.length)return toast("Selecione eventos novos, aguardando assinatura.",true); if(signable.length!==ids.length)return toast("Para assinar, selecione somente eventos com status Aguardando assinatura.",true); for(const item of signable){try{await api(`/api/v1/events/${item.id}/sign`,{method:"POST"});}catch(error){toast(`Assinatura interrompida: ${error.message}`,true);return;}} toast(`${ids.length} evento(s) assinado(s).`);await Promise.all([loadEvents(),loadAllEvents()]); }
 async function batchSelected() { const ids=selectedEventIds(); const batchable=state.events.filter(item=>ids.includes(item.id)&&item.status==="signed"); if(!batchable.length)return toast("Selecione eventos assinados.",true); if(batchable.length!==ids.length)return toast("Para criar o lote, selecione somente eventos assinados.",true); try{await api("/api/v1/batches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({event_ids:ids})});toast("Lote criado. Use Transmitir lote para enviar à Receita.");await Promise.all([loadEvents(),loadAllEvents(),loadBatches()]);showView("batches");}catch(error){toast(`Não foi possível criar o lote: ${error.message}`,true);} }
 
-async function importWorkbook(event) {
-  event.preventDefault(); const file=$("#import-file").files[0]; if(!file)return;
-  const form=new FormData();form.append("file",file);
-  try{const result=await api("/api/v1/import/events",{method:"POST",body:form});const box=$("#import-result");box.className=`result-box ${result.failed?"error":"success"}`;box.textContent=`Eventos importados: ${result.imported}. Falhas: ${result.failed}. Nenhum lote foi transmitido.`+(result.errors?.length?`\n${result.errors.map(item=>`Linha ${item.row||"?"}: ${item.message}`).join("\n")}`:"");await Promise.all([loadEvents(),loadAllEvents()]);}catch(error){const box=$("#import-result");box.className="result-box error";box.textContent=error.message;}
-}
 
 
 const r1000EfrLegalNatures = new Set(["1015","1023","1031","1040","1058","1066","1074","1082","1163","1171","1180","1317","1325","1333"]);
@@ -1140,6 +1273,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#event-detail-edit").addEventListener("click",()=>state.eventDetail && startEdit(state.eventDetail.id));
   $("#close-event-xml").addEventListener("click",()=>$("#event-xml-panel").classList.add("hidden"));
   $("#cancel-edit").addEventListener("click",()=>cancelEdit(true));
+  $("#import-prepare").addEventListener("click",prepareImport);
+  $("#import-transmit-all").addEventListener("click",transmitAllImported);
+  $("#back-button").addEventListener("click",goBack);
+  window.addEventListener("popstate",event=>{navigationDepth=Math.max(0,navigationDepth-1);showView(event.state?.view||location.hash.slice(1)||"dashboard",{push:false});});
   $("#exclude-selected").addEventListener("click",excludeSelected);
   $("#event-detail-exclude").addEventListener("click",()=>state.eventDetail && requestExclusion([state.eventDetail.id]));
   $("#event-detail-correct").addEventListener("click",()=>state.eventDetail && startEdit(state.eventDetail.id,"correct"));
@@ -1164,5 +1301,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#refresh-all").addEventListener("click",async()=>{await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches(),loadPipeline(),loadMonitor()]);toast("Dados atualizados.");}); $("#refresh-batches").addEventListener("click",loadBatches); $("#export-batches").addEventListener("click",exportBatches);
   const now=new Date();const month=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;$('input[name="period"]',$("#event-form")).value=month;$('input[name="period"]',$("#preflight-form")).value=month;$('input[name="period"]',$("#closing-form")).value=month;$('#r1000-form input[name="validity_start"]').value=month;switchR1000Operation();switchR1000Contributor();switchR1000EFR();
   $$("#pipeline-steps a").forEach(link=>link.addEventListener("click",event=>{event.preventDefault();$(link.getAttribute("href")).scrollIntoView({behavior:"smooth",block:"start"});}));
+  history.replaceState({view: location.hash.slice(1) || "dashboard"}, "", location.hash || "#dashboard");
+  if (location.hash.length > 1) showView(location.hash.slice(1), {push:false});
   await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches(),loadPipeline(),loadMonitor()]);
 });

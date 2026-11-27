@@ -29,19 +29,22 @@ def _filled_simple_workbook(rows: list[list]) -> bytes:
     return output.getvalue()
 
 
-def test_official_template_is_single_sheet_and_blank():
+def test_official_template_is_simple_and_blank():
     workbook = load_workbook(TEMPLATE, read_only=True, data_only=True)
-    assert workbook.sheetnames == ["R-4010"]
-    assert [workbook["R-4010"].cell(5, column).value for column in range(1, 9)] == [
-        "Competência *",
-        "CPF do beneficiário *",
-        "CNPJ do estabelecimento *",
-        "Natureza do rendimento *",
-        "Data do pagamento *",
-        "Rendimento bruto *",
+    assert workbook.sheetnames == ["R-4010", "Instruções"]
+    assert [workbook["R-4010"].cell(1, column).value for column in range(1, 9)] == [
+        "Competência",
+        "CPF do beneficiário",
+        "CNPJ do estabelecimento",
+        "Natureza do rendimento",
+        "Data do pagamento",
+        "Rendimento bruto",
         "Rendimento tributável",
         "IR retido",
     ]
+    instructions = [row[0] for row in workbook["Instruções"].iter_rows(min_row=6, values_only=True)]
+    assert instructions[:2] == ["Competência", "CPF do beneficiário"]
+    assert TEMPLATE.stat().st_size < 10_000
     assert parse_import(TEMPLATE.read_bytes(), TEMPLATE.name) == []
 
 

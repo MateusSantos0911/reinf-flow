@@ -213,7 +213,8 @@ def create_batch_record(session: Session, event_ids: list[UUID]) -> Batch:
                 period,
             ):
                 raise ValueError(
-                    "antes de montar o lote, consulte o R-1000 ativo (consulta feita nas últimas "
+                    "o contribuinte precisa ter o R-1000 ativo na Receita; consulte em "
+                    "Administração › Cadastro do contribuinte (consulta feita nas últimas "
                     f"{settings.r1000_preflight_max_age_hours} horas) do contribuinte "
                     f"{events[0].taxpayer_number}, ambiente {events[0].environment}, "
                     f"competência {period}"

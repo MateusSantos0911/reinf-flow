@@ -34,6 +34,7 @@ from .api_schemas import (
     EventListResponse,
     EventResponse,
     ExclusionCreateRequest,
+    ImportPrepareRequest,
     ImportResult,
     PipelineGroupRequest,
     R1000PreflightRequest,
@@ -51,6 +52,7 @@ from .event_schemas import R4010Request, R4020Request, R4099Request
 from .excel_export import build_batches_workbook
 from .exclusion import monitor_summary, request_exclusions
 from .history import event_details, event_flags, record_event_history
+from .import_flow import prepare_events
 from .models import (
     Batch,
     BatchEvent,
@@ -249,10 +251,26 @@ async def import_events(
 
     imported_ids = []
     errors = []
+    existing = []
     models = {"R-4010": R4010Request, "R-4020": R4020Request}
     for row_number, event_type, payload in records:
         try:
             request = models[event_type].model_validate(payload)
+            previous = None
+            if request.external_id:
+                previous = session.scalar(
+                    select(Event).where(Event.external_id == request.external_id)
+                )
+            if previous is not None:
+                existing.append(
+                    {
+                        "row": row_number,
+                        "external_id": request.external_id,
+                        "event_id": str(previous.id),
+                        "status": previous.status,
+                    }
+                )
+                continue
             event = create_event(session, event_type, request, None)
             imported_ids.append(event.id)
         except (ValidationError, ValueError, SchemaReleaseUnavailable) as exc:
@@ -265,7 +283,29 @@ async def import_events(
         failed=len(errors),
         event_ids=imported_ids,
         errors=errors,
+        existing=existing,
     )
+
+
+@app.post("/api/v1/import/prepare")
+def prepare_import(payload: ImportPrepareRequest, request: Request, session: SessionDep) -> dict:
+    """Assina os eventos importados e monta os lotes. Não transmite."""
+    request_certificate = active_certificate(session, request)
+
+    def schema_path_for(event_type: str, environment: int):
+        return get_schema_catalog().select(event_type, environment).path
+
+    client = ReinfClient(settings.base_url, request_certificate)
+    try:
+        return prepare_events(
+            session, request_certificate, schema_path_for, client, payload.event_ids
+        )
+    except ValueError as exc:
+        session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SchemaReleaseUnavailable as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/events/r1000", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
