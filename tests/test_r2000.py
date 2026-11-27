@@ -112,3 +112,16 @@ def test_create_and_search_by_document():
     assert nothing == []
     assert [row["document"] for row in by_taker] == ["11222333000181"]
     assert details["editable"] is True and details["payload"]["provider_cnpj"] == "98765432000155"
+
+
+def test_not_withheld_by_process_cannot_exceed_retention_nt_05_2026():
+    ok = {**R2010, "main_processes": [{"process_type": 1, "process_number": "123", "amount": "1650.00"}]}
+    xml = build_r2010(R2010Request.model_validate(ok), "ID1123456780000002026112700000000001")
+    assert b"<vlrTotalNRetPrinc>1650,00</vlrTotalNRetPrinc>" in xml
+    too_much = {**R2010, "main_processes": [{"process_type": 1, "process_number": "123", "amount": "1650.01"}]}
+    try:
+        R2010Request.model_validate(too_much)
+    except ValueError as exc:
+        assert "maior que a retenção principal" in str(exc)
+    else:
+        raise AssertionError("not-withheld above retention must be rejected")

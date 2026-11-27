@@ -9,6 +9,26 @@ const $ = (selector, root=document) => root.querySelector(selector);
 const $$ = (selector, root=document) => [...root.querySelectorAll(selector)];
 const clean = value => value === "" || value == null ? undefined : value;
 
+const fieldNames = {period:"competência", gross_amount:"valor bruto", base_amount:"base da retenção", retention_amount:"valor retido", service_type:"tipo de serviço", issue_date:"data de emissão", series:"série", number:"número", provider_cnpj:"CNPJ do prestador", registration_number:"número de inscrição", nature_code:"natureza do rendimento", payment_date:"data do pagamento", beneficiary_cpf:"CPF do beneficiário", beneficiary_cnpj:"CNPJ do beneficiário", taker:"tomador", establishment:"estabelecimento", invoices:"notas fiscais", payments:"pagamentos"};
+
+function describeError(body) {
+  // FastAPI devolve erros de validação como lista de objetos; transforma em texto legível.
+  if (!body || typeof body !== "object") return body;
+  const detail = body.detail ?? body;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail.map(item => {
+      const message = String(item.msg || "").replace(/^Value error, /, "");
+      const field = (item.loc || []).filter(part => typeof part === "string" && !["body"].includes(part)).at(-1);
+      const where = (item.loc || []).filter(part => typeof part === "number").map(index => index + 1);
+      return field && !["_check", "_contributor_is_company"].includes(field) && item.type !== "value_error"
+        ? `${fieldNames[field] || field}${where.length ? ` (item ${where.join(".")})` : ""}: ${message}`
+        : message;
+    }).join("; ");
+  }
+  return JSON.stringify(detail);
+}
+
 async function api(path, options={}) {
   const method = (options.method || "GET").toUpperCase();
   const headers = new Headers(options.headers || {});
@@ -23,8 +43,7 @@ async function api(path, options={}) {
   const text = response.status === 204 ? "" : await response.text();
   const body = contentType.includes("json") && text ? JSON.parse(text) : text;
   if (!response.ok) {
-    const detail = typeof body === "object" ? body.detail || JSON.stringify(body) : body;
-    throw new Error(detail || `HTTP ${response.status}`);
+    throw new Error(describeError(body) || `HTTP ${response.status}`);
   }
   return body;
 }
@@ -473,7 +492,10 @@ function eventDataSummary(detail) {
     rows.push(["Estabelecimento", detail.event_type === "R-2010" ? (p.establishment?.registration_number || "—") : (p.establishment_cnpj || "—")]);
     rows.push(["Notas fiscais", String(invoices.length)]);
     rows.push(["Valor bruto", money(invoices.reduce((sum, item) => sum + Number(item.gross_amount || 0), 0))]);
-    rows.push(["Retenção", money(services.reduce((sum, item) => sum + Number(item.retention_amount || 0), 0))]);
+    const retention = services.reduce((sum, item) => sum + Number(item.retention_amount || 0), 0);
+    const notWithheld = (p.main_processes || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    rows.push(["Retenção", money(retention)]);
+    if (detail.event_type === "R-2010") rows.push(["Saldo para a DCTFWeb (NT 05/2026)", money(Math.max(retention - notWithheld, 0))]);
   } else if (detail.event_type === "R-9000") {
     rows.push(["Evento excluído", p.exclusion?.event_type || "—"]);
     rows.push(["Recibo excluído", p.exclusion?.receipt_number || "—"]);
@@ -927,7 +949,11 @@ function renumberInvoices() { $$(".invoice-card").forEach((card, index) => { $("
 
 function renderServiceTotals() {
   const sum = selector => $$(selector).reduce((total, input) => total + Number(input.value || 0), 0);
-  $("#r2000-totals").innerHTML = `<span>Total bruto <strong>${money(sum('[data-invoice="gross_amount"]'))}</strong></span><span>Base da retenção <strong>${money(sum('[data-service="base_amount"]'))}</strong></span><span>Retenção <strong>${money(sum('[data-service="retention_amount"]'))}</strong></span>`;
+  const retention = sum('[data-service="retention_amount"]');
+  let notWithheld = 0;
+  try { notWithheld = (JSON.parse($("#r2000-form").elements.advanced_json.value || "{}").main_processes || []).reduce((total, item) => total + Number(item.amount || 0), 0); } catch { notWithheld = 0; }
+  const balance = serviceFormType() === "R-2010" ? `<span title="NT EFD-Reinf 05/2026: a partir de 09/2026 só o saldo vai para a DCTFWeb">Saldo para a DCTFWeb <strong>${money(Math.max(retention - notWithheld, 0))}</strong></span>` : "";
+  $("#r2000-totals").innerHTML = `<span>Total bruto <strong>${money(sum('[data-invoice="gross_amount"]'))}</strong></span><span>Base da retenção <strong>${money(sum('[data-service="base_amount"]'))}</strong></span><span>Retenção <strong>${money(retention)}</strong></span>${notWithheld ? `<span>Não retido (processos) <strong>${money(notWithheld)}</strong></span>` : ""}${balance}`;
 }
 
 function switchServiceForm(type) {
@@ -1535,6 +1561,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#list-new").addEventListener("click",()=>{const config=EVENT_LISTS[state.listView];if(config?.newView)showView(config.newView);});
   $("#r2000-form").addEventListener("submit",submitServiceEvent);
   $("#add-invoice").addEventListener("click",()=>addInvoice());
+  $("#r2000-form").elements.advanced_json.addEventListener("input",renderServiceTotals);
   window.addEventListener("popstate",event=>{navigationDepth=Math.max(0,navigationDepth-1);showView(event.state?.view||location.hash.slice(1)||"dashboard",{push:false});});
   $("#exclude-selected").addEventListener("click",excludeSelected);
   $("#event-detail-exclude").addEventListener("click",()=>state.eventDetail && requestExclusion([state.eventDetail.id]));

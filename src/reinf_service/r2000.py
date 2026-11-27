@@ -72,6 +72,23 @@ class _ServiceEvent(StrictModel):
                 raise ValueError(
                     f"nota {invoice.series}/{invoice.number}: data de emissão fora da competência"
                 )
+        # NT EFD-Reinf 05/2026: a partir de 09/2026 só o saldo (retido - não retido) vai à
+        # DCTFWeb. O valor não retido por processo não pode passar do valor da retenção.
+        services = [service for invoice in self.invoices for service in invoice.services]
+        retention = _sum(item.retention_amount for item in services)
+        not_withheld = _sum(item.amount for item in self.main_processes)
+        if not_withheld > retention:
+            raise ValueError(
+                f"valor não retido por processos ({money(not_withheld)}) maior que a retenção "
+                f"principal ({money(retention)})"
+            )
+        additional = _sum(item.additional_amount for item in services)
+        additional_not_withheld = _sum(item.amount for item in self.additional_processes)
+        if additional_not_withheld > additional:
+            raise ValueError(
+                f"valor adicional não retido por processos ({money(additional_not_withheld)}) "
+                f"maior que a retenção adicional ({money(additional)})"
+            )
         return self
 
 
