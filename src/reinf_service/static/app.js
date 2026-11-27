@@ -131,9 +131,16 @@ function statusLabel(status) {
   return `<span class="status-label ${status}">${statusNames[status] || status}</span>`;
 }
 
+function parseServerDate(value) {
+  // O banco SQLite devolve datas em UTC sem indicar o fuso; sem o "Z" o navegador as leria como hora local.
+  const text = String(value);
+  const hasZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(text);
+  return new Date(/^\d{4}-\d{2}-\d{2}T/.test(text) && !hasZone ? `${text}Z` : text);
+}
+
 function formatDate(value) {
   if (!value) return "—";
-  return new Intl.DateTimeFormat("pt-BR", {dateStyle:"short", timeStyle:"short"}).format(new Date(value));
+  return new Intl.DateTimeFormat("pt-BR", {dateStyle:"short", timeStyle:"short", timeZone:"America/Sao_Paulo"}).format(parseServerDate(value));
 }
 
 function escapeHtml(value) {
