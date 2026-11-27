@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reinf Flow — Mensageria EFD-Reinf · PGE-RJ</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261126-5">
+  <link rel="stylesheet" href="/static/app.css?v=20261126-7">
 </head>
 <body>
   <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -169,6 +169,7 @@
     </section>
 
     <section id="view-r4000-event" class="view">
+      <div id="edit-banner" class="pge-alert info edit-banner hidden"><svg class="icon"><use href="#i-info"/></svg><span>Editando o evento <code id="edit-event-id"></code>. Ao gerar o XML, a nova versão substitui a anterior e precisa ser <strong>assinada de novo</strong>.</span><button type="button" class="btn secondary" id="cancel-edit">Cancelar edição</button></div>
       <div class="stepper"><span class="active">1 <b>Identificação</b></span><i></i><span>2 <b>Pagamentos</b></span><i></i><span>3 <b>Revisão e XML</b></span></div>
       <form id="event-form" data-event-type="R-4010" aria-describedby="event-required-note beneficiary-info">
         <article class="card form-section">
@@ -292,7 +293,8 @@
           <button type="button" class="btn secondary" id="event-filter-new">Somente novos</button>
           <small class="filter-summary" id="event-filter-summary"></small>
         </div>
-        <div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="select-all-events"></th><th>Evento</th><th>Competência</th><th>Contribuinte</th><th>Status</th><th>XML</th></tr></thead><tbody id="events-table"></tbody></table></div>
+        <p class="marks-legend"><strong>Marcas:</strong> <span><b>Exc.</b> excluído na Receita</span><span><b>Rec.</b> tem recibo</span><span><b>Val.</b> XML assinado e validado no leiaute oficial</span></p>
+        <div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="select-all-events" aria-label="Selecionar todos"></th><th>Evento</th><th>Competência</th><th>Contribuinte</th><th>Situação</th><th class="mark" title="Excluído na Receita">Exc.</th><th class="mark" title="Tem recibo">Rec.</th><th class="mark" title="XML assinado e validado no leiaute oficial">Val.</th><th>Ações</th></tr></thead><tbody id="events-table"></tbody></table></div>
       </article>
     </section>
 
@@ -310,6 +312,23 @@
         <div class="table-wrap"><table><thead><tr><th>Lote</th><th>Evento</th><th>Competência</th><th>Status</th><th>Recibo</th><th>Protocolo</th><th>Ação</th></tr></thead><tbody id="batches-table"></tbody></table></div>
       </article>
     </section>
+
+    <dialog id="event-detail-dialog" class="batch-detail-dialog">
+      <div class="dialog-head"><div><p class="eyebrow">VISUALIZAR EVENTO</p><h3 id="event-detail-title">Evento</h3></div><button type="button" data-close-event-dialog aria-label="Fechar">×</button></div>
+      <div class="batch-detail-content">
+        <div id="event-detail-summary" class="batch-summary-grid"></div>
+        <div id="event-detail-marks" class="marks-row"></div>
+        <div id="event-detail-occurrence"></div>
+        <h4 class="detail-heading">Dados principais</h4>
+        <div id="event-detail-data" class="kv-grid"></div>
+        <h4 class="detail-heading">Histórico do evento</h4>
+        <ol id="event-detail-history" class="timeline"></ol>
+        <div id="event-xml-actions" class="xml-actions"></div>
+        <section id="event-xml-panel" class="xml-panel hidden"><div class="xml-panel-head"><strong id="event-xml-title">XML</strong><button type="button" class="link-button" id="close-event-xml">Ocultar</button></div><pre id="event-xml-preview"></pre></section>
+        <details class="raw-data"><summary><strong>Todos os dados do evento</strong><span>Conteúdo completo usado para gerar o XML</span></summary><pre id="event-detail-json"></pre></details>
+      </div>
+      <div class="dialog-actions"><button type="button" class="btn primary hidden" id="event-detail-edit">Editar</button><button type="button" class="btn secondary" data-close-event-dialog>Fechar</button></div>
+    </dialog>
 
     <dialog id="batch-detail-dialog" class="batch-detail-dialog">
       <div class="dialog-head"><div><p class="eyebrow">RETORNO DA RECEITA</p><h3 id="batch-detail-title">Detalhes do lote</h3></div><button type="button" data-close-batch-dialog aria-label="Fechar">×</button></div>
@@ -378,6 +397,6 @@
       <details class="advanced-payment"><summary><strong>Dados avançados deste pagamento</strong><span>RRA, deduções, processos, exterior ou SCP/FCI</span></summary><label>JSON avançado<textarea class="payment-advanced-json" rows="6" spellcheck="false" placeholder='{"deductions": [], "exempt_income": [], "rra": null}'></textarea></label></details>
     </div>
   </template>
-  <script src="/static/app.js?v=20261126-3" defer></script>
+  <script src="/static/app.js?v=20261126-4" defer></script>
 </body>
 </html>

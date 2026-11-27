@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from .config import settings
 from .event_id import generate_event_xml_id, normalize_registration
 from .event_schemas import R4010Request, R4020Request, R4099Request
+from .history import record_event_history
 from .models import (
     Batch,
     BatchEvent,
@@ -136,6 +137,10 @@ def create_event(
         content_hash=hashlib.sha256(content).hexdigest(),
     )
     session.add(event)
+    session.flush()
+    record_event_history(session, event, "generated")
+    if signed:
+        record_event_history(session, event, "signed", "Assinado na geração")
     session.commit()
     session.refresh(event)
     return event
@@ -227,6 +232,9 @@ def create_batch_record(session: Session, event_ids: list[UUID]) -> Batch:
     for position, event in enumerate(events, start=1):
         session.add(BatchEvent(batch_id=batch.id, event_id=event.id, position=position))
         event.status = EventStatus.BATCHED.value
+        record_event_history(
+            session, event, "batched", f"Lote {str(batch.id)[:8]} · posição {position}"
+        )
     session.add(Job(kind="submit_batch", aggregate_id=batch.id, payload={}))
     session.commit()
     session.refresh(batch)
@@ -349,6 +357,15 @@ class WorkerService:
             self.session.commit()
             raise
 
+    def _batch_events(self, batch: Batch) -> list[Event]:
+        return list(
+            self.session.scalars(
+                select(Event)
+                .join(BatchEvent, BatchEvent.event_id == Event.id)
+                .where(BatchEvent.batch_id == batch.id)
+            )
+        )
+
     def _submit_batch(self, job: Job) -> None:
         batch = self.session.get(Batch, job.aggregate_id)
         if not batch or not batch.request_xml:
@@ -363,6 +380,10 @@ class WorkerService:
                 raise ValueError("EFD-Reinf accepted the batch but did not return a protocol")
             batch.protocol = parsed.protocol
             batch.status = BatchStatus.SUBMITTED.value
+            for event in self._batch_events(batch):
+                record_event_history(
+                    self.session, event, "submitted", f"Protocolo {parsed.protocol}"
+                )
             batch.next_query_at = datetime.now(UTC) + timedelta(
                 seconds=settings.query_initial_delay_seconds
             )
@@ -378,6 +399,13 @@ class WorkerService:
             raise RuntimeError(f"temporary EFD-Reinf error: HTTP {response.status_code}")
         else:
             batch.status = BatchStatus.REJECTED.value
+            for event in self._batch_events(batch):
+                record_event_history(
+                    self.session,
+                    event,
+                    "rejected",
+                    f"Lote recusado na recepção (HTTP {response.status_code})",
+                )
             raise RuntimeError(f"EFD-Reinf rejected the batch: HTTP {response.status_code}")
 
     def _query_batch(self, job: Job) -> None:
@@ -434,6 +462,9 @@ class WorkerService:
                         result.receipt_number,
                         response.body,
                     )
+                record_event_history(
+                    self.session, event, "accepted", f"Recibo {result.receipt_number}"
+                )
                 self.session.add(
                     Receipt(
                         event_id=event.id,
@@ -447,3 +478,9 @@ class WorkerService:
                 event.status = EventStatus.REJECTED.value
                 event.error_code = result.occurrences[0].code
                 event.error_message = result.occurrences[0].description
+                record_event_history(
+                    self.session,
+                    event,
+                    "rejected",
+                    f"{event.error_code} - {event.error_message}",
+                )

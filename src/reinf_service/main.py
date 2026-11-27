@@ -48,7 +48,18 @@ from .config import settings
 from .db import Base, engine, get_session
 from .event_schemas import R4010Request, R4020Request, R4099Request
 from .excel_export import build_batches_workbook
-from .models import Batch, BatchEvent, BatchStatus, Event, EventStatus, Job, JobStatus, Receipt
+from .history import event_details, event_flags, record_event_history
+from .models import (
+    Batch,
+    BatchEvent,
+    BatchStatus,
+    Event,
+    EventHistory,
+    EventStatus,
+    Job,
+    JobStatus,
+    Receipt,
+)
 from .pipeline import batch_group, build_summary, sign_group
 from .preflight import refresh_r1000_preflight
 from .r1000 import R1000Request
@@ -137,6 +148,7 @@ def to_event_list_response(event: Event) -> EventListResponse:
         error_code=event.error_code,
         error_message=event.error_message,
         created_at=event.created_at,
+        **event_flags(event),
     )
 
 
@@ -302,7 +314,7 @@ def list_events(
     period: Annotated[str | None, Query(pattern=r"^20[1-9][0-9]-(0[1-9]|1[0-2])$")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[EventListResponse]:
-    query = select(Event)
+    query = select(Event).options(selectinload(Event.receipts), selectinload(Event.batches))
     if event_type:
         query = query.where(Event.event_type == event_type)
     if event_status:
@@ -319,6 +331,79 @@ def get_event(event_id: UUID, session: SessionDep) -> EventResponse:
     if not event:
         raise HTTPException(status_code=404, detail="event not found")
     return to_event_response(event)
+
+
+@app.get("/api/v1/events/{event_id}/details")
+def get_event_details(event_id: UUID, session: SessionDep) -> dict:
+    event = session.get(Event, event_id)
+    if not event:
+        raise HTTPException(status_code=404, detail="evento não encontrado")
+    return event_details(session, event)
+
+
+EDIT_MODELS = {
+    "R-1000": R1000Request,
+    "R-4010": R4010Request,
+    "R-4020": R4020Request,
+    "R-4099": R4099Request,
+}
+
+
+@app.put("/api/v1/events/{event_id}", response_model=EventResponse)
+def edit_event(event_id: UUID, payload: dict, session: SessionDep) -> EventResponse:
+    """Substitui um evento ainda não enviado por uma nova versão (novo XML e novo Id)."""
+    old = session.get(Event, event_id)
+    if not old:
+        raise HTTPException(status_code=404, detail="evento não encontrado")
+    if not event_flags(old)["editable"]:
+        raise HTTPException(
+            status_code=409,
+            detail="só é possível editar eventos aguardando assinatura ou assinados que ainda "
+            "não entraram em lote",
+        )
+    model = EDIT_MODELS[old.event_type]
+    try:
+        request = model.model_validate(payload)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False)) from exc
+    old_xml_id = old.event_xml_id
+    previous = [
+        (row.action, row.detail, row.user_id, row.created_at)
+        for row in session.scalars(
+            select(EventHistory)
+            .where(EventHistory.event_id == old.id)
+            .order_by(EventHistory.created_at)
+        )
+    ]
+    try:
+        for row in session.scalars(select(EventHistory).where(EventHistory.event_id == old.id)):
+            session.delete(row)
+        session.delete(old)
+        session.flush()
+        new = create_event(session, old.event_type, request, None)
+    except ValueError as exc:
+        session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        session.rollback()
+        raise
+    for action, detail, user_id, created_at in previous:
+        session.add(
+            EventHistory(
+                event_id=new.id,
+                company_id=new.company_id,
+                action=action,
+                detail=detail,
+                user_id=user_id,
+                created_at=created_at,
+            )
+        )
+    replaced = f" (Id anterior: {old_xml_id})" if old_xml_id != new.event_xml_id else ""
+    record_event_history(
+        session, new, "edited", f"Nova versão gerada pela edição{replaced}. Assine novamente."
+    )
+    session.commit()
+    return to_event_response(new)
 
 
 @app.get("/api/v1/events/{event_id}/xml")
@@ -352,6 +437,7 @@ def sign_event(event_id: UUID, request: Request, session: SessionDep) -> EventRe
     validate_xml(signed, selection.path)
     event.content_hash = hashlib.sha256(signed).hexdigest()
     event.status = EventStatus.SIGNED.value
+    record_event_history(session, event, "signed")
     session.commit()
     return to_event_response(event)
 

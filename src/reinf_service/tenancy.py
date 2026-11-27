@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 current_company_id: ContextVar[uuid.UUID | None] = ContextVar(
     "reinf_current_company_id", default=None
 )
+current_user_id: ContextVar[uuid.UUID | None] = ContextVar("reinf_current_user_id", default=None)
 
 
 class TenantScoped:

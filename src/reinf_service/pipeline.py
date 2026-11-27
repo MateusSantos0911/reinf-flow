@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from .history import record_event_history
 from .models import Batch, BatchEvent, BatchStatus, Event, EventStatus
 from .services import create_batch_record
 from .signing import A1Certificate, sign_event_xml
@@ -191,6 +192,7 @@ def sign_group(
         event.signed_xml = signed.decode("utf-8")
         event.content_hash = hashlib.sha256(signed).hexdigest()
         event.status = EventStatus.SIGNED.value
+        record_event_history(session, event, "signed", "Assinatura em grupo (painel de pendências)")
     session.commit()
     return len(events)
 

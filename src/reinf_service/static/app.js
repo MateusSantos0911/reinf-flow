@@ -1,4 +1,4 @@
-const state = { events: [], allEvents: [], batches: [], pipeline: null, health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
+const state = { events: [], allEvents: [], batches: [], pipeline: null, eventDetail: null, editingEvent: null, health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
 const eventTypeByView = {r4010:"R-4010",r4020:"R-4020"};
 const roleNames = {admin:"Administrador",operator:"Operador",viewer:"Visualizador"};
 const subtitles = {dashboard:"Aqui você gera, assina, transmite e acompanha os eventos da EFD-Reinf da PGE-RJ.",pipeline:"O que falta fazer, etapa por etapa, até o recibo da Receita.",r1000:"Cadastro do contribuinte, pré-requisito dos demais eventos.",r4010:"Pagamentos e créditos a pessoas físicas.",r4020:"Pagamentos e créditos a pessoas jurídicas.",r4099:"Fechamento ou reabertura da série R-4000 por competência.",import:"Pagamentos do R-4010 em uma única planilha.",events:"Eventos gerados, assinatura e criação de lotes.",batches:"Protocolos, recibos e retornos da Receita.",settings:"Empresa, certificado A1, usuários e auditoria."};
@@ -94,6 +94,7 @@ function validateForm(form) {
 }
 
 function showView(name) {
+  if (state.editingEvent && state.editingEvent.view !== name) cancelEdit(false);
   const eventType = eventTypeByView[name];
   const targetView = eventType ? "r4000-event" : name;
   if (eventType) {
@@ -218,8 +219,10 @@ function renderEvents() {
   $("#select-all-events").checked = false;
   body.innerHTML = state.events.length ? state.events.map(item => {
     const selectable = ["generated", "signed"].includes(item.status);
-    return `<tr><td><input type="checkbox" class="event-check" value="${item.id}" ${selectable ? "" : "disabled"}></td><td><strong>${item.event_type}</strong><br><small>${escapeHtml(item.external_id || item.event_xml_id)}</small></td><td>${item.period}</td><td>${escapeHtml(item.taxpayer_number)}</td><td>${statusLabel(item.status)}${item.error_message ? `<br><small class="error-text">${escapeHtml(item.error_message)}</small>` : ""}</td><td><a class="link-button" target="_blank" href="/api/v1/events/${item.id}/xml?signed=${item.status !== "generated"}">Abrir XML</a></td></tr>`;
-  }).join("") : `<tr><td colspan="6" class="empty">${onlyNew ? "Nenhum evento novo aguardando assinatura." : "Nenhum evento encontrado com esses filtros."}</td></tr>`;
+    return `<tr><td><input type="checkbox" class="event-check" value="${item.id}" ${selectable ? "" : "disabled"}></td><td><strong>${item.event_type}</strong><br><small>${escapeHtml(item.external_id || item.event_xml_id)}</small></td><td>${item.period}</td><td>${escapeHtml(item.taxpayer_number)}</td><td>${statusLabel(item.status)}${item.error_message ? `<br><small class="error-text">${escapeHtml(item.error_message)}</small>` : ""}</td>${markCell(item.excluded, "Excluído na Receita", "ex")}${markCell(item.has_receipt, item.receipt_number ? `Recibo ${escapeHtml(item.receipt_number)}` : "Tem recibo")}${markCell(item.validated, "Assinado e validado no leiaute oficial")}${eventActions(item)}</tr>`;
+  }).join("") : `<tr><td colspan="9" class="empty">${onlyNew ? "Nenhum evento novo aguardando assinatura." : "Nenhum evento encontrado com esses filtros."}</td></tr>`;
+  $$(".event-view", body).forEach(button => button.addEventListener("click", () => openEventDetails(button.dataset.eventId)));
+  $$(".event-edit", body).forEach(button => button.addEventListener("click", () => startEdit(button.dataset.eventId)));
 }
 
 function filteredBatches() {
@@ -386,6 +389,177 @@ async function transmitBatch(button) {
     button.disabled = false;
     button.textContent = original;
   }
+}
+
+/* Marcas Exc./Rec./Val., Visualizar, Histórico e Editar (lista de eventos) */
+const EDITABLE_FORM_TYPES = {"R-4010": "r4010", "R-4020": "r4020"};
+const historyIcons = {generated:"•", signed:"✓", edited:"✎", batched:"▣", submitted:"↑", accepted:"✓", rejected:"!", technical_error:"!"};
+
+function markCell(on, title, kind="yes") {
+  return on
+    ? `<td class="mark"><span class="mark-${kind}" title="${title}" aria-label="${title}">✓</span></td>`
+    : `<td class="mark"><span class="mark-no" title="Não" aria-label="Não">–</span></td>`;
+}
+
+function editButton(item, extraClass="") {
+  if (!item.editable) return "";
+  if (!EDITABLE_FORM_TYPES[item.event_type]) return `<button type="button" class="btn secondary ${extraClass}" disabled title="A edição do ${escapeHtml(item.event_type)} ainda não está disponível. Gere um novo evento.">Editar</button>`;
+  const disabled = canOperate() ? "" : ' disabled title="Seu perfil é somente de consulta"';
+  return `<button type="button" class="btn secondary event-edit ${extraClass}" data-event-id="${item.id}"${disabled}>Editar</button>`;
+}
+
+function eventActions(item) {
+  return `<td class="row-actions"><button type="button" class="btn secondary event-view" data-event-id="${item.id}">Visualizar</button>${editButton(item)}</td>`;
+}
+
+function isEmptyValue(value) {
+  if (value === null || value === undefined || value === "") return true;
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value === "object") return Object.values(value).every(isEmptyValue);
+  return false;
+}
+
+function compact(object, skip=[]) {
+  return Object.fromEntries(Object.entries(object || {}).filter(([key, value]) => !skip.includes(key) && !isEmptyValue(value)));
+}
+
+function money(value) {
+  const number = Number(value || 0);
+  return number.toLocaleString("pt-BR", {style:"currency", currency:"BRL"});
+}
+
+function eventDataSummary(detail) {
+  const p = detail.payload || {};
+  const rows = [];
+  if (detail.event_type === "R-4010" || detail.event_type === "R-4020") {
+    const document = p.beneficiary_cpf || p.beneficiary_cnpj;
+    rows.push(["Beneficiário", document ? `${detail.event_type === "R-4010" ? "CPF" : "CNPJ"} ${document}` : (p.beneficiary_name || "—")]);
+    if (p.beneficiary_name && document) rows.push(["Nome", p.beneficiary_name]);
+    rows.push(["Estabelecimento", p.establishment?.registration_number || "—"]);
+    rows.push(["Tipo de envio", p.identity?.rectification === 2 ? `Retificação do recibo ${p.identity?.previous_receipt || ""}` : "Original"]);
+    const payments = p.payments || [];
+    const gross = payments.reduce((sum, item) => sum + Number(item.gross_amount || 0), 0);
+    const tax = payments.reduce((sum, item) => sum + Number(item.income_tax_amount || 0), 0);
+    rows.push(["Pagamentos", `${payments.length} · naturezas ${[...new Set(payments.map(item => item.nature_code))].join(", ") || "—"}`]);
+    rows.push(["Valor bruto", money(gross)]);
+    rows.push(["IR retido", money(tax)]);
+  } else if (detail.event_type === "R-1000") {
+    rows.push(["Operação", {inclusion:"Inclusão", update:"Alteração", exclusion:"Exclusão"}[p.operation] || p.operation || "—"]);
+    rows.push(["Validade", `${p.validity?.start || "—"}${p.validity?.end ? ` até ${p.validity.end}` : ""}`]);
+    rows.push(["Classificação tributária", p.registration?.tax_classification || "—"]);
+    rows.push(["Contato", p.registration?.contact?.name || "—"]);
+  } else if (detail.event_type === "R-4099") {
+    rows.push(["Operação", p.closing ? "Fechamento" : "Reabertura"]);
+  }
+  if (detail.external_id) rows.push(["Identificador interno", detail.external_id]);
+  return rows.map(([key, value]) => `<div><small>${escapeHtml(key)}</small><strong>${escapeHtml(value)}</strong></div>`).join("");
+}
+
+async function openEventDetails(eventId) {
+  const dialog = $("#event-detail-dialog");
+  $("#event-detail-summary").innerHTML = '<div class="detail-loading">Carregando evento…</div>';
+  ["#event-detail-marks", "#event-detail-occurrence", "#event-detail-data", "#event-detail-history", "#event-xml-actions", "#event-detail-json"].forEach(selector => { $(selector).innerHTML = ""; });
+  $("#event-xml-panel").classList.add("hidden");
+  $("#event-detail-edit").classList.add("hidden");
+  dialog.showModal();
+  try {
+    const detail = await api(`/api/v1/events/${eventId}/details`);
+    state.eventDetail = detail;
+    $("#event-detail-title").textContent = `${detail.event_type} · ${detail.period}`;
+    $("#event-detail-summary").innerHTML = `
+      <div><small>Situação</small>${statusLabel(detail.status)}</div>
+      <div><small>Id do evento</small><strong class="copy-value">${escapeHtml(detail.event_xml_id)}</strong></div>
+      <div><small>Contribuinte · ambiente</small><strong>${escapeHtml(detail.taxpayer_number)} · ${environmentNames[detail.environment] || detail.environment}</strong></div>
+      <div><small>Recibo</small><strong class="copy-value">${escapeHtml(detail.receipt_number || "Ainda não emitido")}</strong></div>`;
+    $("#event-detail-marks").innerHTML = [
+      ["Exc.", "Excluído na Receita", detail.excluded],
+      ["Rec.", "Tem recibo", detail.has_receipt],
+      ["Val.", "Assinado e validado no leiaute oficial", detail.validated],
+    ].map(([code, label, on]) => `<span class="mark-pill ${on ? "on" : ""}"><b>${code}</b>${on ? "✓" : "–"} ${label}</span>`).join("");
+    $("#event-detail-occurrence").innerHTML = detail.error_message
+      ? `<div class="occurrence error"><strong>Ocorrência ${escapeHtml(detail.error_code || "")}</strong><p>${escapeHtml(detail.error_message)}</p></div>` : "";
+    $("#event-detail-data").innerHTML = eventDataSummary(detail);
+    $("#event-detail-history").innerHTML = detail.history.map(item => `<li class="${escapeHtml(item.action)}"><span class="timeline-dot">${historyIcons[item.action] || "•"}</span><div><strong>${escapeHtml(item.label)}</strong>${item.detail ? `<p>${escapeHtml(item.detail)}</p>` : ""}<small>${formatDate(item.at)}${item.user ? ` · ${escapeHtml(item.user)}` : ""}</small></div></li>`).join("");
+    const buttons = [];
+    if (detail.has_unsigned_xml) buttons.push(`<div class="xml-action"><button type="button" class="btn secondary event-xml-view" data-signed="false">Ver XML gerado</button><a class="link-button" target="_blank" href="/api/v1/events/${detail.id}/xml?signed=false">Abrir em nova aba</a></div>`);
+    if (detail.has_signed_xml) buttons.push(`<div class="xml-action"><button type="button" class="btn secondary event-xml-view" data-signed="true">Ver XML assinado</button><a class="link-button" target="_blank" href="/api/v1/events/${detail.id}/xml?signed=true">Abrir em nova aba</a></div>`);
+    $("#event-xml-actions").innerHTML = buttons.join("");
+    $$(".event-xml-view").forEach(button => button.addEventListener("click", () => showEventXml(detail.id, button.dataset.signed === "true")));
+    $("#event-detail-json").textContent = JSON.stringify(compact(detail.payload), null, 2);
+    const editable = detail.editable && EDITABLE_FORM_TYPES[detail.event_type] && canOperate();
+    $("#event-detail-edit").classList.toggle("hidden", !editable);
+  } catch (error) {
+    $("#event-detail-summary").innerHTML = `<div class="result-box error">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+async function showEventXml(eventId, signed) {
+  const panel = $("#event-xml-panel");
+  $("#event-xml-title").textContent = signed ? "XML assinado" : "XML gerado (sem assinatura)";
+  $("#event-xml-preview").textContent = "Carregando…";
+  panel.classList.remove("hidden");
+  try { $("#event-xml-preview").textContent = await api(`/api/v1/events/${eventId}/xml?signed=${signed}`); }
+  catch (error) { $("#event-xml-preview").textContent = error.message; }
+}
+
+function setFormValue(form, name, value) {
+  const element = form.elements[name];
+  if (element) element.value = value === null || value === undefined ? "" : value;
+}
+
+function fillEventForm(payload) {
+  const form = $("#event-form");
+  const identity = payload.identity || {};
+  setFormValue(form, "period", identity.period);
+  setFormValue(form, "environment", identity.environment);
+  setFormValue(form, "rectification", identity.rectification || 1);
+  setFormValue(form, "previous_receipt", identity.previous_receipt);
+  setFormValue(form, "contributor_type", payload.contributor?.registration_type);
+  setFormValue(form, "contributor_number", payload.contributor?.registration_number);
+  setFormValue(form, "legal_nature", payload.contributor?.legal_nature);
+  setFormValue(form, "external_id", payload.external_id);
+  setFormValue(form, "establishment_type", payload.establishment?.registration_type);
+  setFormValue(form, "establishment_number", payload.establishment?.registration_number);
+  setFormValue(form, "beneficiary_document", payload.beneficiary_cpf || payload.beneficiary_cnpj);
+  setFormValue(form, "beneficiary_name", payload.beneficiary_name);
+  setFormValue(form, "additional_event_id", payload.additional_event_id);
+  setFormValue(form, "exempt_or_immune", payload.exempt_or_immune);
+  $("#payments").innerHTML = "";
+  for (const payment of payload.payments || []) {
+    addPayment(payment);
+    const card = $$(".payment-card", $("#payments")).at(-1);
+    const known = $$("[data-field]", card).map(element => element.dataset.field);
+    const extra = compact(payment, known);
+    $(".payment-advanced-json", card).value = Object.keys(extra).length ? JSON.stringify(extra, null, 2) : "";
+  }
+  if (!(payload.payments || []).length) addPayment();
+  const knownTop = ["external_id", "identity", "contributor", "establishment", "beneficiary_name", "beneficiary_cpf", "beneficiary_cnpj", "exempt_or_immune", "additional_event_id", "payments"];
+  const extraTop = compact(payload, knownTop);
+  form.elements.event_advanced_json.value = Object.keys(extraTop).length ? JSON.stringify(extraTop, null, 2) : "";
+  if (Object.keys(extraTop).length) form.querySelector("details").open = true;
+  syncEventRequirements();
+}
+
+async function startEdit(eventId) {
+  try {
+    const detail = state.eventDetail?.id === eventId ? state.eventDetail : await api(`/api/v1/events/${eventId}/details`);
+    const view = EDITABLE_FORM_TYPES[detail.event_type];
+    if (!view || !detail.editable) return toast("Este evento não pode mais ser editado.", true);
+    $("#event-detail-dialog").close();
+    state.editingEvent = null;
+    showView(view);
+    fillEventForm(detail.payload);
+    state.editingEvent = {id: detail.id, xmlId: detail.event_xml_id, view};
+    $("#edit-event-id").textContent = detail.event_xml_id;
+    $("#edit-banner").classList.remove("hidden");
+  } catch (error) { toast(`Não foi possível abrir a edição: ${error.message}`, true); }
+}
+
+function cancelEdit(resetForm=true) {
+  const wasEditing = Boolean(state.editingEvent);
+  state.editingEvent = null;
+  $("#edit-banner").classList.add("hidden");
+  if (wasEditing && resetForm) switchEventType();
 }
 
 /* Painel de pendentes: esteira Assinar → Montar lote → Transmitir → Retorno */
@@ -607,10 +781,14 @@ function reviewPayload() {
 async function createPendingEvent() {
   if (!state.pendingPayload) return;
   const type = (state.pendingEventType || currentEventType()).toLowerCase().replace("-","");
+  const editing = state.editingEvent;
   try {
-    const result = await api(`/api/v1/events/${type}`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state.pendingPayload)});
+    const result = editing
+      ? await api(`/api/v1/events/${editing.id}`, {method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(state.pendingPayload)})
+      : await api(`/api/v1/events/${type}`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state.pendingPayload)});
     $("#review-dialog").close();
-    toast(`${result.event_type} validado e XML gerado.`);
+    if (editing) cancelEdit(false);
+    toast(editing ? `${result.event_type} atualizado. A nova versão precisa ser assinada.` : `${result.event_type} validado e XML gerado.`);
     await Promise.all([loadEvents(), loadAllEvents()]);
     showView("events");
   } catch (error) { toast(`Não foi possível gerar o evento: ${error.message}`, true); }
@@ -864,6 +1042,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#preview-payload").addEventListener("click",reviewPayload); $("#confirm-create").addEventListener("click",createPendingEvent);
   $$('[data-close-dialog]').forEach(item=>item.addEventListener("click",()=>$("#review-dialog").close()));
   $$('[data-close-batch-dialog]').forEach(item=>item.addEventListener("click",()=>$("#batch-detail-dialog").close()));
+  $$('[data-close-event-dialog]').forEach(item=>item.addEventListener("click",()=>$("#event-detail-dialog").close()));
+  $("#event-detail-edit").addEventListener("click",()=>state.eventDetail && startEdit(state.eventDetail.id));
+  $("#close-event-xml").addEventListener("click",()=>$("#event-xml-panel").classList.add("hidden"));
+  $("#cancel-edit").addEventListener("click",()=>cancelEdit(true));
   $("#close-xml-preview").addEventListener("click",()=>$("#batch-xml-panel").classList.add("hidden"));
   $("#preflight-form").addEventListener("submit",runPreflight); $("#company-form").addEventListener("submit",addCompany); $("#user-form").addEventListener("submit",addUser); $("#certificate-form").addEventListener("submit",uploadCertificate); $("#import-form").addEventListener("submit",importWorkbook); $("#closing-form").addEventListener("submit",createClosing);
   ["responsible_name","responsible_cpf","responsible_phone","responsible_email"].forEach(name => $("#closing-form").elements[name].addEventListener("input", syncClosingRequirements));

@@ -200,6 +200,21 @@ class Event(TenantScoped, Base):
     )
 
 
+class EventHistory(TenantScoped, Base):
+    """Linha do tempo de um evento: gerado, assinado, em lote, transmitido, recibo, erro."""
+
+    __tablename__ = "event_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id"), index=True)
+    action: Mapped[str] = mapped_column(String(30), index=True)
+    detail: Mapped[str | None] = mapped_column(Text)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+
 class Batch(TenantScoped, Base):
     __tablename__ = "batches"
 

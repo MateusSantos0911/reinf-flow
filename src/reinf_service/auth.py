@@ -42,7 +42,7 @@ from .security import (
     utcnow,
     verify_password,
 )
-from .tenancy import current_company_id
+from .tenancy import current_company_id, current_user_id
 
 SESSION_COOKIE = "reinf_session"
 COMPANY_COOKIE = "reinf_company"
@@ -263,6 +263,7 @@ class AuthTenantMiddleware(BaseHTTPMiddleware):
             role = membership.role
 
         tenant_token = current_company_id.set(company_id)
+        user_token = current_user_id.set(user_id)
         response = None
         try:
             response = await call_next(request)
@@ -293,6 +294,7 @@ class AuthTenantMiddleware(BaseHTTPMiddleware):
                     )
                     audit_session.commit()
             current_company_id.reset(tenant_token)
+            current_user_id.reset(user_token)
 
 
 @router.get("/auth/status")

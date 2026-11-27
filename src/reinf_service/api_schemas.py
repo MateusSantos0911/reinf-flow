@@ -25,6 +25,11 @@ class EventListResponse(EventResponse):
     environment: int
     error_code: str | None
     error_message: str | None
+    validated: bool = False
+    has_receipt: bool = False
+    excluded: bool = False
+    receipt_number: str | None = None
+    editable: bool = False
 
 
 class BatchCreateRequest(StrictModel):
