@@ -49,12 +49,6 @@ def build_import_report(
     summary.column_dimensions["A"].width = 40
     summary.column_dimensions["B"].width = 40
 
-    sheet = workbook.create_sheet("Não importadas")
-    headers = ["Linha da planilha", *[label for _key, label in REPORT_FIELDS], "Situação", "Motivo"]
-    sheet.append(headers)
-    for cell in sheet[1]:
-        cell.font = bold
-        cell.fill = header_fill
     entries = [(item, "Recusada", item.get("message", "")) for item in errors] + [
         (
             item,
@@ -67,20 +61,31 @@ def build_import_report(
         )
         for item in existing
     ]
-    entries.sort(key=lambda entry: (entry[0].get("row") is None, entry[0].get("row") or 0))
-    for item, situation, reason in entries:
-        data = item.get("data") or {}
-        sheet.append(
-            [item.get("row"), *[data.get(label, "") for _key, label in REPORT_FIELDS], situation, reason]
-        )
-    widths = [10, 12, 16, 20, 12, 14, 14, 14, 12, 14, 70]
-    for index, width in enumerate(widths, start=1):
-        sheet.column_dimensions[sheet.cell(1, index).column_letter].width = width
-    for row in sheet.iter_rows(min_row=2):
-        row[-1].alignment = Alignment(wrap_text=True, vertical="top")
-    sheet.freeze_panes = "A2"
-    if not entries:
-        sheet.append(["—", *[""] * len(REPORT_FIELDS), "", "Todas as linhas foram importadas."])
+    by_sheet: dict[str, list] = {}
+    for entry in entries:
+        by_sheet.setdefault(entry[0].get("sheet") or "R-4010", []).append(entry)
+    if not by_sheet:
+        sheet = workbook.create_sheet("Não importadas")
+        sheet.append(["Todas as linhas foram importadas."])
+    for sheet_name in sorted(by_sheet):
+        items = sorted(by_sheet[sheet_name], key=lambda entry: entry[0].get("row") or 0)
+        labels = list(next((entry[0].get("data") for entry in items if entry[0].get("data")), {}) or [])
+        if not labels and sheet_name == "R-4010":
+            labels = [label for _key, label in REPORT_FIELDS]
+        sheet = workbook.create_sheet(f"Não importadas {sheet_name}")
+        sheet.append(["Linha da planilha", *labels, "Situação", "Motivo"])
+        for cell in sheet[1]:
+            cell.font = bold
+            cell.fill = header_fill
+        for item, situation, reason in items:
+            data = item.get("data") or {}
+            sheet.append([item.get("row"), *[data.get(label, "") for label in labels], situation, reason])
+        for index in range(1, len(labels) + 4):
+            sheet.column_dimensions[sheet.cell(1, index).column_letter].width = 16
+        sheet.column_dimensions[sheet.cell(1, len(labels) + 3).column_letter].width = 70
+        for row in sheet.iter_rows(min_row=2):
+            row[-1].alignment = Alignment(wrap_text=True, vertical="top")
+        sheet.freeze_panes = "A2"
 
     output = io.BytesIO()
     workbook.save(output)

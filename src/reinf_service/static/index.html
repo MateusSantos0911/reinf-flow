@@ -79,7 +79,7 @@
       <div id="restricted-notice" class="pge-alert info"><svg class="icon"><use href="#i-info"/></svg><span><strong>Ambiente de produção restrita.</strong> Os envios servem para teste e não têm valor fiscal.</span></div>
       <button type="button" id="pending-banner" class="pending-banner hidden" data-go="pipeline"><svg class="icon"><use href="#i-flow"/></svg><span><strong id="pending-banner-text"></strong><small>Abra o painel de pendências para assinar, montar lotes e acompanhar os envios.</small></span><b>Ver pendências →</b></button>
       <div class="feature-grid">
-        <button type="button" class="feature-card highlight" data-go="import"><svg class="icon"><use href="#i-upload"/></svg><h2>Importar e enviar planilha</h2><p>Importe a planilha, valide e prepare os lotes na mesma tela. A transmissão pede a sua confirmação.</p></button>
+        <button type="button" class="feature-card highlight" data-go="import"><svg class="icon"><use href="#i-upload"/></svg><h2>Importar e enviar planilha</h2><p>R-4010, R-2010 e R-2020: importe, valide e prepare os lotes na mesma tela. A transmissão pede a sua confirmação.</p></button>
         <div class="feature-card soon" aria-disabled="true"><svg class="icon"><use href="#i-code"/></svg><span class="badge warn">Em construção</span><h2>Importar arquivos XML</h2><p>Receber os XMLs prontos gerados pelos sistemas da PGE.</p></div>
         <div class="feature-card soon" aria-disabled="true"><svg class="icon"><use href="#i-plug"/></svg><span class="badge warn">Em construção</span><h2>Integração via API</h2><p>Buscar os dados direto nos sistemas, sem planilha, conforme o formato combinado com a TI.</p></div>
         <button type="button" class="feature-card" data-go="pipeline"><svg class="icon"><use href="#i-flow"/></svg><h2>Envio em lote · Pendências</h2><p>O que falta assinar, agrupar em lote, transmitir ou acompanhar.</p></button>
@@ -222,16 +222,16 @@
       </ol>
 
       <article class="card">
-        <div class="card-head"><div><p class="eyebrow">PASSO 1</p><h3>Importar a planilha</h3><p class="muted">Uma linha por pagamento do R-4010. O sistema agrupa os pagamentos do mesmo beneficiário e competência num só evento e confere cada linha.</p></div><a class="btn secondary" href="/api/v1/import/template">↓ Baixar planilha-modelo</a></div>
+        <div class="card-head"><div><p class="eyebrow">PASSO 1</p><h3>Importar a planilha</h3><p class="muted">Uma aba por evento: <strong>R-4010</strong> (pagamentos a pessoa física), <strong>R-2010</strong> (serviços tomados) e <strong>R-2020</strong> (serviços prestados). Preencha só as abas que precisar; o sistema agrupa as linhas em eventos e confere cada uma.</p></div><a class="btn secondary" href="/api/v1/import/template">↓ Baixar planilha-modelo</a></div>
         <form id="import-form" class="dropzone">
           <input id="import-file" name="file" type="file" accept=".xlsx,.csv" required>
-          <div><strong>Escolha a planilha preenchida</strong><small>Arquivo .xlsx no formato da planilha-modelo (veja a aba "Instruções").</small></div>
+          <div><strong>Escolha a planilha preenchida</strong><small>Arquivo .xlsx no formato da planilha-modelo (veja a aba "Instruções"). Abas vazias são ignoradas.</small></div>
           <button class="btn primary" type="submit">Importar e validar</button>
         </form>
         <div id="import-summary" class="import-summary hidden"></div>
         <div id="import-errors" class="hidden">
           <div class="import-errors-head"><div><h4 class="detail-heading">Linhas que não entraram</h4><p class="muted">As demais linhas foram importadas normalmente. Corrija estas na planilha e importe de novo: as que já entraram não são duplicadas.</p></div><button type="button" class="btn secondary" id="import-report">↓ Baixar relatório (Excel)</button></div>
-          <div class="table-wrap"><table><thead><tr><th>Linha</th><th>CPF</th><th>Competência</th><th>Natureza</th><th class="num">Valor bruto</th><th>Situação</th><th>Motivo</th></tr></thead><tbody id="import-errors-body"></tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th>Aba</th><th>Linha</th><th>CPF / CNPJ</th><th>Competência</th><th class="num">Valor bruto</th><th>Situação</th><th>Motivo</th></tr></thead><tbody id="import-errors-body"></tbody></table></div>
         </div>
       </article>
 
@@ -538,6 +538,6 @@
       <details class="advanced-payment"><summary><strong>Dados avançados deste pagamento</strong><span>RRA, deduções, processos, exterior ou SCP/FCI</span></summary><label>JSON avançado<textarea class="payment-advanced-json" rows="6" spellcheck="false" placeholder='{"deductions": [], "exempt_income": [], "rra": null}'></textarea></label></details>
     </div>
   </template>
-  <script src="/static/app.js?v=20261127-7" defer></script>
+  <script src="/static/app.js?v=20261127-8" defer></script>
 </body>
 </html>

@@ -727,8 +727,9 @@ async function importWorkbook(event) {
     state.importEventIds = result.event_ids;
     state.importResult = result;
     const existing = result.existing || [];
-    const rejectedRows = new Set(result.errors.map(item => item.row)).size;
-    const existingRows = new Set(existing.map(item => item.row)).size;
+    const rowKey = item => `${item.sheet || ""}:${item.row}`;
+    const rejectedRows = new Set(result.errors.map(rowKey)).size;
+    const existingRows = new Set(existing.map(rowKey)).size;
     $("#import-summary").classList.remove("hidden");
     $("#import-summary").innerHTML = `
       <div class="ok"><strong>${result.imported}</strong><span>evento(s) validado(s) e prontos para envio</span></div>
@@ -737,11 +738,11 @@ async function importWorkbook(event) {
     const notIn = [
       ...result.errors.map(item => ({...item, situation: "Recusada", reason: item.message})),
       ...existing.map(item => ({...item, situation: "Já importada", reason: `já foi importada antes (evento ${statusNames[item.status] || item.status}); não foi duplicada`})),
-    ].sort((a, b) => (a.row ?? 0) - (b.row ?? 0));
+    ].sort((a, b) => String(a.sheet || "").localeCompare(String(b.sheet || "")) || (a.row ?? 0) - (b.row ?? 0));
     $("#import-errors").classList.toggle("hidden", !notIn.length);
     $("#import-errors-body").innerHTML = notIn.map(item => {
-      const data = item.data || {};
-      return `<tr><td>${escapeHtml(item.row ?? "?")}</td><td>${escapeHtml(data["CPF do beneficiário"] || "—")}</td><td>${escapeHtml(data["Competência"] || "—")}</td><td>${escapeHtml(data["Natureza do rendimento"] || "—")}</td><td class="num">${escapeHtml(data["Rendimento bruto"] || "—")}</td><td>${item.situation === "Recusada" ? '<span class="badge error">Recusada</span>' : '<span class="badge">Já importada</span>'}</td><td class="error-sample">${escapeHtml(item.reason)}</td></tr>`;
+      const brief = item.brief || {};
+      return `<tr><td><span class="event-type-chip">${escapeHtml(item.sheet || "—")}</span></td><td>${escapeHtml(item.row ?? "?")}</td><td>${escapeHtml(brief.document || "—")}</td><td>${escapeHtml(brief.period || "—")}</td><td class="num">${escapeHtml(brief.amount || "—")}</td><td>${item.situation === "Recusada" ? '<span class="badge error">Recusada</span>' : '<span class="badge">Já importada</span>'}</td><td class="error-sample">${escapeHtml(item.reason)}</td></tr>`;
     }).join("");
     const ready = result.event_ids.length;
     $("#import-prepare").disabled = !ready || !canOperate();

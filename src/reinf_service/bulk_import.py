@@ -204,7 +204,10 @@ class ImportOutcome:
 
     records: list[tuple[int, str, dict]] = field(default_factory=list)
     errors: list[dict] = field(default_factory=list)
-    rows: dict[int, dict] = field(default_factory=dict)
+    rows: dict = field(default_factory=dict)
+    # Preenchidos na junção das abas (parse_import_detailed): chaves (aba, linha).
+    briefs: dict = field(default_factory=dict)
+    record_rows: dict = field(default_factory=dict)
 
 
 def _parse_simple_r4010_detailed(sheet) -> ImportOutcome:
@@ -441,21 +444,55 @@ def _build_payment(record: dict[str, Any], event_type: str) -> dict:
     return payment
 
 
-def parse_import_detailed(data: bytes, filename: str) -> ImportOutcome:
-    """Como parse_import, mas no modelo simples recusa só as linhas com erro."""
-    if filename.lower().endswith(".xlsx"):
-        try:
-            workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-        except (zipfile.BadZipFile, OSError, KeyError, ValueError) as exc:
-            raise ImportFormatError("o arquivo não é uma planilha XLSX válida") from exc
-        simple_sheet = next(
-            (name for name in workbook.sheetnames if name.upper().replace(" ", "") in SIMPLE_SHEET_NAMES),
-            None,
-        )
-        if simple_sheet:
-            return _parse_simple_r4010_detailed(workbook[simple_sheet])
-    return ImportOutcome(records=parse_import(data, filename))
+def _sheet_name(name: str) -> str | None:
+    compact = name.upper().replace(" ", "").replace("-", "")
+    return {"R4010": "R-4010", "R2010": "R-2010", "R2020": "R-2020"}.get(compact)
 
+
+def parse_import_detailed(data: bytes, filename: str) -> ImportOutcome:
+    """Lê as abas R-4010, R-2010 e R-2020 e recusa só as linhas com erro (com aba e linha)."""
+    if not filename.lower().endswith(".xlsx"):
+        return ImportOutcome(records=parse_import(data, filename))
+    try:
+        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except (zipfile.BadZipFile, OSError, KeyError, ValueError) as exc:
+        raise ImportFormatError("o arquivo não é uma planilha XLSX válida") from exc
+    sheets = [(name, _sheet_name(name)) for name in workbook.sheetnames if _sheet_name(name)]
+    if not sheets:
+        return ImportOutcome(records=parse_import(data, filename))
+
+    from .sheet_r2000 import parse_r2000_sheet
+
+    merged = ImportOutcome()
+    for name, event_type in sheets:
+        if event_type == "R-4010":
+            part = _parse_simple_r4010_detailed(workbook[name])
+            briefs = {
+                row: {
+                    "document": data_row.get("CPF do beneficiário", ""),
+                    "period": data_row.get("Competência", ""),
+                    "amount": data_row.get("Rendimento bruto", ""),
+                }
+                for row, data_row in part.rows.items()
+            }
+            record_rows = {
+                payload["external_id"]: [
+                    int(item["payment_id"].split("-", 1)[1]) for item in payload["payments"]
+                ]
+                for _first, _type, payload in part.records
+            }
+            part = {"records": part.records, "errors": part.errors, "rows": part.rows,
+                    "briefs": briefs, "record_rows": record_rows}
+        else:
+            part = parse_r2000_sheet(workbook[name], event_type)
+        merged.records.extend(part["records"])
+        merged.errors.extend({**item, "sheet": event_type} for item in part["errors"])
+        merged.rows.update({(event_type, row): value for row, value in part["rows"].items()})
+        merged.briefs.update({(event_type, row): value for row, value in part["briefs"].items()})
+        merged.record_rows.update(
+            {external_id: (event_type, rows) for external_id, rows in part["record_rows"].items()}
+        )
+    return merged
 
 def parse_import(data: bytes, filename: str) -> list[tuple[int, str, dict]]:
     if filename.lower().endswith(".csv"):

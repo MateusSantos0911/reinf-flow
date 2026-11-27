@@ -117,7 +117,57 @@ def test_bad_rows_stay_out_with_report_of_who_did_not_enter():
     assert report.status_code == 200
     assert "relatorio-importacao-" in report.headers["content-disposition"]
     workbook = load_workbook(io.BytesIO(report.content))
-    assert workbook.sheetnames == ["Resumo", "Não importadas"]
-    lines = list(workbook["Não importadas"].iter_rows(min_row=2, values_only=True))
+    assert workbook.sheetnames == ["Resumo", "Não importadas R-4010"]
+    lines = list(workbook["Não importadas R-4010"].iter_rows(min_row=2, values_only=True))
     assert [line[0] for line in lines] == [2, 3, 4]
     assert lines[2][2] == "5556667" and "11 dígitos" in lines[2][-1]
+
+
+def test_r2010_and_r2020_sheets_group_invoices_and_report_bad_rows():
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Base.metadata.create_all(engine)
+
+    def override_session():
+        with Session(engine) as session:
+            yield session
+
+    workbook = load_workbook(TEMPLATE)
+    r2010 = workbook["R-2010"]
+    # same invoice, two service types + a second invoice -> one event with 2 invoices
+    r2010.append(["10/2026", None, "12345678000199", "98765432000155", "0", "Não", "1", "10",
+                  date(2026, 10, 5), 10000, "100000003", 6000, 660, None, None])
+    r2010.append(["10/2026", None, "12345678000199", "98765432000155", "0", "Não", "1", "10",
+                  date(2026, 10, 5), 10000, "100000005", 4000, 440, None, None])
+    r2010.append(["10/2026", None, "12345678000199", "98765432000155", "0", "Não", "1", "11",
+                  date(2026, 10, 9), 2000, "100000003", 2000, 220, None, "Nota 11"])
+    # another provider with a bad service type -> stays out
+    r2010.append(["10/2026", None, "12345678000199", "11222333000181", "0", "Não", "A", "7",
+                  date(2026, 10, 9), 900, "1000003", 900, 99, None, None])
+    workbook["R-2020"].append(["10/2026", "12345678000199", "11222333000181", "0", "1", "456",
+                               date(2026, 10, 20), 5000, "100000003", 5000, 550, None, None])
+    output = io.BytesIO()
+    workbook.save(output)
+
+    app.dependency_overrides[get_session] = override_session
+    try:
+        with TestClient(app) as client:
+            result = client.post(
+                "/api/v1/import/events", files={"file": ("servicos.xlsx", output.getvalue())}
+            ).json()
+            r2010_events = client.get("/api/v1/events", params={"event_type": "R-2010"}).json()
+            details = client.get(f"/api/v1/events/{r2010_events[0]['id']}/details").json()
+            report = client.post("/api/v1/import/report", json=result)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert result["imported"] == 2  # one R-2010 + one R-2020
+    assert [(item["sheet"], item["row"]) for item in result["errors"]] == [("R-2010", 5)]
+    assert "9 dígitos" in result["errors"][0]["message"]
+    assert result["errors"][0]["brief"]["document"] == "11222333000181"
+    invoices = details["payload"]["invoices"]
+    assert [(item["number"], len(item["services"])) for item in invoices] == [("10", 2), ("11", 1)]
+    assert details["payload"]["provider_cnpj"] == "98765432000155"
+    sheets = load_workbook(io.BytesIO(report.content)).sheetnames
+    assert sheets == ["Resumo", "Não importadas R-2010"]

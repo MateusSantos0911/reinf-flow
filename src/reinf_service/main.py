@@ -254,25 +254,33 @@ async def import_events(
     except ImportFormatError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    def row_data(row: int | None) -> dict:
-        return outcome.rows.get(row, {}) if row is not None else {}
+    def entry(sheet: str | None, row: int | None, **extra) -> dict:
+        key = (sheet, row)
+        return {
+            "sheet": sheet,
+            "row": row,
+            "data": outcome.rows.get(key, {}),
+            "brief": outcome.briefs.get(key, {}),
+            **extra,
+        }
 
-    def rows_of(payload: dict, first_row: int) -> list[int]:
-        rows = [
-            int(item["payment_id"].split("-", 1)[1])
-            for item in payload.get("payments", [])
-            if str(item.get("payment_id", "")).startswith("LINHA-")
-        ]
-        return rows or [first_row]
+    def rows_of(payload: dict, first_row: int, event_type: str) -> tuple[str, list[int]]:
+        return outcome.record_rows.get(payload.get("external_id"), (event_type, [first_row]))
 
     imported_ids = []
     errors = [
-        {"row": item["row"], "external_id": None, "message": item["message"], "data": row_data(item["row"])}
+        entry(item.get("sheet"), item["row"], external_id=None, message=item["message"])
         for item in outcome.errors
     ]
     existing = []
-    models = {"R-4010": R4010Request, "R-4020": R4020Request}
+    models = {
+        "R-4010": R4010Request,
+        "R-4020": R4020Request,
+        "R-2010": R2010Request,
+        "R-2020": R2020Request,
+    }
     for row_number, event_type, payload in outcome.records:
+        sheet, rows = rows_of(payload, row_number, event_type)
         try:
             request = models[event_type].model_validate(payload)
             previous = None
@@ -281,31 +289,32 @@ async def import_events(
                     select(Event).where(Event.external_id == request.external_id)
                 )
             if previous is not None:
-                for row in rows_of(payload, row_number):
-                    existing.append(
-                        {
-                            "row": row,
-                            "external_id": request.external_id,
-                            "event_id": str(previous.id),
-                            "status": previous.status,
-                            "data": row_data(row),
-                        }
+                existing.extend(
+                    entry(
+                        sheet,
+                        row,
+                        external_id=request.external_id,
+                        event_id=str(previous.id),
+                        status=previous.status,
                     )
+                    for row in rows
+                )
                 continue
             event = create_event(session, event_type, request, None)
             imported_ids.append(event.id)
         except (ValidationError, ValueError, SchemaReleaseUnavailable) as exc:
             session.rollback()
-            for row in rows_of(payload, row_number):
-                errors.append(
-                    {
-                        "row": row,
-                        "external_id": payload.get("external_id"),
-                        "message": str(exc),
-                        "data": row_data(row),
-                    }
+            message = str(exc)
+            if isinstance(exc, ValidationError):
+                message = "; ".join(
+                    str(item.get("msg", "")).removeprefix("Value error, ") for item in exc.errors()
                 )
-    errors.sort(key=lambda item: (item["row"] is None, item["row"] or 0))
+            errors.extend(
+                entry(sheet, row, external_id=payload.get("external_id"), message=message)
+                for row in rows
+            )
+    errors.sort(key=lambda item: (item["sheet"] or "", item["row"] is None, item["row"] or 0))
+    existing.sort(key=lambda item: (item["sheet"] or "", item["row"] or 0))
     return ImportResult(
         imported=len(imported_ids),
         failed=len(errors),

@@ -31,7 +31,7 @@ def _filled_simple_workbook(rows: list[list]) -> bytes:
 
 def test_official_template_is_simple_and_blank():
     workbook = load_workbook(TEMPLATE, read_only=True, data_only=True)
-    assert workbook.sheetnames == ["R-4010", "Instruções"]
+    assert workbook.sheetnames == ["R-4010", "R-2010", "R-2020", "Instruções"]
     assert [workbook["R-4010"].cell(1, column).value for column in range(1, 9)] == [
         "Competência",
         "CPF do beneficiário",
@@ -42,9 +42,10 @@ def test_official_template_is_simple_and_blank():
         "Rendimento tributável",
         "IR retido",
     ]
-    instructions = [row[0] for row in workbook["Instruções"].iter_rows(min_row=6, values_only=True)]
-    assert instructions[:2] == ["Competência", "CPF do beneficiário"]
-    assert TEMPLATE.stat().st_size < 10_000
+    instructions = [row[0] for row in workbook["Instruções"].iter_rows(values_only=True)]
+    assert {"Aba R-4010", "Aba R-2010", "Aba R-2020"} <= set(instructions)
+    assert "CNPJ do prestador" in instructions and "Tomador (CNPJ ou CNO)" in instructions
+    assert TEMPLATE.stat().st_size < 15_000
     assert parse_import(TEMPLATE.read_bytes(), TEMPLATE.name) == []
 
 
