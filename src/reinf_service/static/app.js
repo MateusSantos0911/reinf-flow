@@ -682,21 +682,32 @@ async function importWorkbook(event) {
   try {
     const result = await api("/api/v1/import/events", {method:"POST", body:form});
     state.importEventIds = result.event_ids;
+    state.importResult = result;
     const existing = result.existing || [];
+    const rejectedRows = new Set(result.errors.map(item => item.row)).size;
+    const existingRows = new Set(existing.map(item => item.row)).size;
     $("#import-summary").classList.remove("hidden");
     $("#import-summary").innerHTML = `
       <div class="ok"><strong>${result.imported}</strong><span>evento(s) validado(s) e prontos para envio</span></div>
-      <div class="${result.failed ? "bad" : ""}"><strong>${result.failed}</strong><span>linha(s) com problema</span></div>
-      <div><strong>${existing.length}</strong><span>já importado(s) antes (ignorado(s))</span></div>`;
-    $("#import-errors").classList.toggle("hidden", !result.errors.length);
-    $("#import-errors-body").innerHTML = result.errors.map(item => `<tr><td>${escapeHtml(item.row ?? "?")}</td><td>${escapeHtml(item.external_id || "—")}</td><td class="error-sample">${escapeHtml(item.message)}</td></tr>`).join("");
+      <div class="${rejectedRows ? "bad" : ""}"><strong>${rejectedRows}</strong><span>linha(s) recusada(s) — ficaram de fora</span></div>
+      <div><strong>${existingRows}</strong><span>linha(s) já importada(s) antes (ignorada(s))</span></div>`;
+    const notIn = [
+      ...result.errors.map(item => ({...item, situation: "Recusada", reason: item.message})),
+      ...existing.map(item => ({...item, situation: "Já importada", reason: `já foi importada antes (evento ${statusNames[item.status] || item.status}); não foi duplicada`})),
+    ].sort((a, b) => (a.row ?? 0) - (b.row ?? 0));
+    $("#import-errors").classList.toggle("hidden", !notIn.length);
+    $("#import-errors-body").innerHTML = notIn.map(item => {
+      const data = item.data || {};
+      return `<tr><td>${escapeHtml(item.row ?? "?")}</td><td>${escapeHtml(data["CPF do beneficiário"] || "—")}</td><td>${escapeHtml(data["Competência"] || "—")}</td><td>${escapeHtml(data["Natureza do rendimento"] || "—")}</td><td class="num">${escapeHtml(data["Rendimento bruto"] || "—")}</td><td>${item.situation === "Recusada" ? '<span class="badge error">Recusada</span>' : '<span class="badge">Já importada</span>'}</td><td class="error-sample">${escapeHtml(item.reason)}</td></tr>`;
+    }).join("");
     const ready = result.event_ids.length;
     $("#import-prepare").disabled = !ready || !canOperate();
     $("#import-prepare-info").textContent = ready
       ? `${ready} evento(s) desta importação aguardando assinatura.`
       : "Nenhum evento novo para preparar. Corrija as linhas com problema e importe de novo.";
     setImportStep(ready ? 2 : 1);
-    toast(result.imported ? `${result.imported} evento(s) importado(s) e validado(s).` : existing.length ? `Nenhum evento novo: ${existing.length} já tinham sido importados.` : "Nenhum evento importado.", !result.imported);
+    const leftOut = rejectedRows ? ` ${rejectedRows} linha(s) ficaram de fora; baixe o relatório.` : "";
+    toast(result.imported ? `${result.imported} evento(s) importado(s) e validado(s).${leftOut}` : existingRows ? `Nenhum evento novo: ${existingRows} linha(s) já tinham sido importadas.${leftOut}` : `Nenhum evento importado.${leftOut}`, !result.imported);
     await Promise.all([loadEvents(), loadAllEvents(), loadPipeline()]);
   } catch (error) {
     $("#import-summary").classList.remove("hidden");
@@ -707,6 +718,31 @@ async function importWorkbook(event) {
     button.disabled = false;
     button.textContent = "Importar e validar";
   }
+}
+
+async function downloadImportReport() {
+  const result = state.importResult;
+  if (!result) return;
+  const button = $("#import-report");
+  button.disabled = true;
+  try {
+    const headers = {"Content-Type": "application/json"};
+    if (state.csrf) headers["X-CSRF-Token"] = state.csrf;
+    const response = await fetch("/api/v1/import/report", {method: "POST", headers, body: JSON.stringify(result)});
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const href = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    const now = new Date();
+    const pad = value => String(value).padStart(2, "0");
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+    link.href = href;
+    link.download = `relatorio-importacao-${stamp}.xlsx`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(href);
+  } catch (error) { toast(`Relatório: ${error.message}`, true); }
+  finally { button.disabled = false; }
 }
 
 async function prepareImport() {
@@ -1274,6 +1310,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#close-event-xml").addEventListener("click",()=>$("#event-xml-panel").classList.add("hidden"));
   $("#cancel-edit").addEventListener("click",()=>cancelEdit(true));
   $("#import-prepare").addEventListener("click",prepareImport);
+  $("#import-report").addEventListener("click",downloadImportReport);
   $("#import-transmit-all").addEventListener("click",transmitAllImported);
   $("#back-button").addEventListener("click",goBack);
   window.addEventListener("popstate",event=>{navigationDepth=Math.max(0,navigationDepth-1);showView(event.state?.view||location.hash.slice(1)||"dashboard",{push:false});});

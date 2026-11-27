@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reinf Flow — Mensageria EFD-Reinf · PGE-RJ</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261127-2">
+  <link rel="stylesheet" href="/static/app.css?v=20261127-3">
 </head>
 <body>
   <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -227,8 +227,8 @@
         </form>
         <div id="import-summary" class="import-summary hidden"></div>
         <div id="import-errors" class="hidden">
-          <h4 class="detail-heading">Linhas com problema</h4>
-          <div class="table-wrap"><table><thead><tr><th>Linha</th><th>Identificador</th><th>O que corrigir</th></tr></thead><tbody id="import-errors-body"></tbody></table></div>
+          <div class="import-errors-head"><div><h4 class="detail-heading">Linhas que não entraram</h4><p class="muted">As demais linhas foram importadas normalmente. Corrija estas na planilha e importe de novo: as que já entraram não são duplicadas.</p></div><button type="button" class="btn secondary" id="import-report">↓ Baixar relatório (Excel)</button></div>
+          <div class="table-wrap"><table><thead><tr><th>Linha</th><th>CPF</th><th>Competência</th><th>Natureza</th><th class="num">Valor bruto</th><th>Situação</th><th>Motivo</th></tr></thead><tbody id="import-errors-body"></tbody></table></div>
         </div>
       </article>
 
@@ -445,6 +445,6 @@
       <details class="advanced-payment"><summary><strong>Dados avançados deste pagamento</strong><span>RRA, deduções, processos, exterior ou SCP/FCI</span></summary><label>JSON avançado<textarea class="payment-advanced-json" rows="6" spellcheck="false" placeholder='{"deductions": [], "exempt_income": [], "rra": null}'></textarea></label></details>
     </div>
   </template>
-  <script src="/static/app.js?v=20261127-2" defer></script>
+  <script src="/static/app.js?v=20261127-4" defer></script>
 </body>
 </html>

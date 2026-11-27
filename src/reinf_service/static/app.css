@@ -352,3 +352,6 @@ th.mark,td.mark{width:52px;text-align:center}
 #view-dashboard .feature-grid{grid-template-columns:repeat(3,1fr)}
 @media(max-width:1100px){#view-dashboard .feature-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:720px){#view-dashboard .feature-grid{grid-template-columns:1fr}}
+.import-errors-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-top:8px}
+.import-errors-head .btn{white-space:nowrap;margin-top:18px}
+@media(max-width:720px){.import-errors-head{flex-direction:column}}

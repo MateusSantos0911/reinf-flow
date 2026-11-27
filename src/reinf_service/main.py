@@ -35,6 +35,7 @@ from .api_schemas import (
     EventResponse,
     ExclusionCreateRequest,
     ImportPrepareRequest,
+    ImportReportRequest,
     ImportResult,
     PipelineGroupRequest,
     R1000PreflightRequest,
@@ -44,7 +45,7 @@ from .api_schemas import (
 )
 from .auth import AuthTenantMiddleware
 from .auth import router as auth_router
-from .bulk_import import ImportFormatError, parse_import
+from .bulk_import import ImportFormatError, parse_import_detailed
 from .certificate_store import load_company_certificate
 from .config import settings
 from .db import Base, engine, get_session
@@ -53,6 +54,7 @@ from .excel_export import build_batches_workbook
 from .exclusion import monitor_summary, request_exclusions
 from .history import event_details, event_flags, record_event_history
 from .import_flow import prepare_events
+from .import_report import BRASILIA, build_import_report
 from .models import (
     Batch,
     BatchEvent,
@@ -245,15 +247,29 @@ async def import_events(
     if len(data) > 15 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="file exceeds the 15 MB limit")
     try:
-        records = parse_import(data, file.filename or "")
+        outcome = parse_import_detailed(data, file.filename or "")
     except ImportFormatError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    def row_data(row: int | None) -> dict:
+        return outcome.rows.get(row, {}) if row is not None else {}
+
+    def rows_of(payload: dict, first_row: int) -> list[int]:
+        rows = [
+            int(item["payment_id"].split("-", 1)[1])
+            for item in payload.get("payments", [])
+            if str(item.get("payment_id", "")).startswith("LINHA-")
+        ]
+        return rows or [first_row]
+
     imported_ids = []
-    errors = []
+    errors = [
+        {"row": item["row"], "external_id": None, "message": item["message"], "data": row_data(item["row"])}
+        for item in outcome.errors
+    ]
     existing = []
     models = {"R-4010": R4010Request, "R-4020": R4020Request}
-    for row_number, event_type, payload in records:
+    for row_number, event_type, payload in outcome.records:
         try:
             request = models[event_type].model_validate(payload)
             previous = None
@@ -262,28 +278,53 @@ async def import_events(
                     select(Event).where(Event.external_id == request.external_id)
                 )
             if previous is not None:
-                existing.append(
-                    {
-                        "row": row_number,
-                        "external_id": request.external_id,
-                        "event_id": str(previous.id),
-                        "status": previous.status,
-                    }
-                )
+                for row in rows_of(payload, row_number):
+                    existing.append(
+                        {
+                            "row": row,
+                            "external_id": request.external_id,
+                            "event_id": str(previous.id),
+                            "status": previous.status,
+                            "data": row_data(row),
+                        }
+                    )
                 continue
             event = create_event(session, event_type, request, None)
             imported_ids.append(event.id)
         except (ValidationError, ValueError, SchemaReleaseUnavailable) as exc:
             session.rollback()
-            errors.append(
-                {"row": row_number, "external_id": payload.get("external_id"), "message": str(exc)}
-            )
+            for row in rows_of(payload, row_number):
+                errors.append(
+                    {
+                        "row": row,
+                        "external_id": payload.get("external_id"),
+                        "message": str(exc),
+                        "data": row_data(row),
+                    }
+                )
+    errors.sort(key=lambda item: (item["row"] is None, item["row"] or 0))
     return ImportResult(
         imported=len(imported_ids),
         failed=len(errors),
         event_ids=imported_ids,
         errors=errors,
         existing=existing,
+        rows_read=len(outcome.rows) or None,
+        filename=file.filename,
+    )
+
+
+@app.post("/api/v1/import/report")
+def import_report(payload: ImportReportRequest) -> Response:
+    """Excel com as linhas que não entraram e o motivo (gerado na hora, não fica salvo)."""
+    content = build_import_report(
+        payload.filename or "", payload.rows_read, payload.imported, payload.errors, payload.existing
+    )
+    stamp = datetime.now(BRASILIA).strftime("%Y%m%d-%H%M")
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="relatorio-importacao-{stamp}.xlsx"'},
     )
 
 

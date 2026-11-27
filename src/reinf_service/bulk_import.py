@@ -5,7 +5,9 @@ import io
 import json
 import re
 import unicodedata
+import zipfile
 from collections import OrderedDict
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -174,13 +176,56 @@ def _simple_sheet_rows(sheet) -> list[tuple[int, dict[str, Any]]]:
     return output
 
 
-def _parse_simple_r4010(sheet) -> list[tuple[int, str, dict]]:
+def _display(value: Any) -> str:
+    """Valor da célula como texto, para o relatório de importação."""
+    value = _clean(value)
+    if value is None:
+        return ""
+    if isinstance(value, date):
+        return value.strftime("%d/%m/%Y")
+    return str(value)
+
+
+REPORT_FIELDS = [
+    ("period", "Competência"),
+    ("beneficiary_cpf", "CPF do beneficiário"),
+    ("establishment_number", "CNPJ do estabelecimento"),
+    ("nature_code", "Natureza do rendimento"),
+    ("payment_date", "Data do pagamento"),
+    ("gross_amount", "Rendimento bruto"),
+    ("taxable_amount", "Rendimento tributável"),
+    ("income_tax_amount", "IR retido"),
+]
+
+
+@dataclass
+class ImportOutcome:
+    """Resultado linha a linha: eventos válidos, linhas recusadas e os dados de cada linha."""
+
+    records: list[tuple[int, str, dict]] = field(default_factory=list)
+    errors: list[dict] = field(default_factory=list)
+    rows: dict[int, dict] = field(default_factory=dict)
+
+
+def _parse_simple_r4010_detailed(sheet) -> ImportOutcome:
+    outcome = ImportOutcome()
     events: OrderedDict[tuple[str, str, str], tuple[int, str, dict]] = OrderedDict()
+    group_rows: dict[tuple[str, str, str], list[int]] = {}
+    failed_groups: dict[tuple[str, str, str], int] = {}
     for row_number, record in _simple_sheet_rows(sheet):
+        outcome.rows[row_number] = {
+            label: _display(record.get(key)) for key, label in REPORT_FIELDS
+        }
+        cpf = _identifier(record.get("beneficiary_cpf"))
+        establishment = _identifier(record.get("establishment_number"))
         try:
             period = _simple_period(record.get("period"))
-            cpf = _identifier(record.get("beneficiary_cpf"))
-            establishment = _identifier(record.get("establishment_number"))
+        except ImportFormatError:
+            period = None
+        key = (period, establishment, cpf) if period and cpf and establishment else None
+        try:
+            if period is None:
+                _simple_period(record.get("period"))
             nature_code = _identifier(record.get("nature_code"))
             payment_date = _simple_date(record.get("payment_date"))
             gross_amount = _simple_money(
@@ -205,9 +250,12 @@ def _parse_simple_r4010(sheet) -> list[tuple[int, str, dict]]:
                     "rendimento tributável é obrigatório quando houver IR retido"
                 )
         except ImportFormatError as exc:
-            raise ImportFormatError(f"R-4010 linha {row_number}: {exc}") from exc
+            outcome.errors.append({"row": row_number, "message": str(exc)})
+            if key is not None:
+                failed_groups.setdefault(key, row_number)
+            continue
 
-        key = (period, establishment, cpf)
+        group_rows.setdefault(key, []).append(row_number)
         if key not in events:
             external_id = f"R4010-{period.replace('-', '')}-{establishment}-{cpf}"
             events[key] = (
@@ -239,8 +287,33 @@ def _parse_simple_r4010(sheet) -> list[tuple[int, str, dict]]:
         if income_tax_amount is not None:
             payment["income_tax_amount"] = income_tax_amount
         events[key][2]["payments"].append(payment)
-    return list(events.values())
 
+    # Um evento R-4010 reúne todos os pagamentos do beneficiário na competência. Se uma linha
+    # do grupo tem erro, o grupo inteiro fica de fora para não enviar um evento incompleto.
+    for key, bad_row in failed_groups.items():
+        if key in events:
+            del events[key]
+            for row_number in group_rows.get(key, []):
+                outcome.errors.append(
+                    {
+                        "row": row_number,
+                        "message": (
+                            f"não importada porque a linha {bad_row}, do mesmo beneficiário "
+                            "e competência, tem erro (o evento precisa de todos os pagamentos)"
+                        ),
+                    }
+                )
+    outcome.errors.sort(key=lambda item: item["row"])
+    outcome.records = list(events.values())
+    return outcome
+
+
+def _parse_simple_r4010(sheet) -> list[tuple[int, str, dict]]:
+    outcome = _parse_simple_r4010_detailed(sheet)
+    if outcome.errors:
+        first = outcome.errors[0]
+        raise ImportFormatError(f"R-4010 linha {first['row']}: {first['message']}")
+    return outcome.records
 
 def _json_object(value: Any, label: str) -> dict:
     value = _clean(value)
@@ -366,6 +439,22 @@ def _build_payment(record: dict[str, Any], event_type: str) -> dict:
         payment.pop("thirteenth_salary", None)
         payment.pop("taxable_amount", None)
     return payment
+
+
+def parse_import_detailed(data: bytes, filename: str) -> ImportOutcome:
+    """Como parse_import, mas no modelo simples recusa só as linhas com erro."""
+    if filename.lower().endswith(".xlsx"):
+        try:
+            workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        except (zipfile.BadZipFile, OSError, KeyError, ValueError) as exc:
+            raise ImportFormatError("o arquivo não é uma planilha XLSX válida") from exc
+        simple_sheet = next(
+            (name for name in workbook.sheetnames if name.upper().replace(" ", "") in SIMPLE_SHEET_NAMES),
+            None,
+        )
+        if simple_sheet:
+            return _parse_simple_r4010_detailed(workbook[simple_sheet])
+    return ImportOutcome(records=parse_import(data, filename))
 
 
 def parse_import(data: bytes, filename: str) -> list[tuple[int, str, dict]]:

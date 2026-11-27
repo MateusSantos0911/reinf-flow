@@ -128,6 +128,18 @@ class ImportResult(StrictModel):
     event_ids: list[UUID]
     errors: list[dict]
     existing: list[dict] = Field(default_factory=list)
+    rows_read: int | None = None
+    filename: str | None = None
+
+
+class ImportReportRequest(StrictModel):
+    filename: str | None = Field(default=None, max_length=255)
+    rows_read: int | None = None
+    imported: int = 0
+    failed: int = 0
+    event_ids: list[UUID] = Field(default_factory=list)
+    errors: list[dict] = Field(default_factory=list, max_length=20000)
+    existing: list[dict] = Field(default_factory=list, max_length=20000)
 
 
 class ImportPrepareRequest(StrictModel):
