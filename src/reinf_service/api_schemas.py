@@ -37,10 +37,14 @@ class BatchCreateRequest(StrictModel):
 
 
 class PipelineGroupRequest(StrictModel):
-    event_type: Literal["R-1000", "R-4010", "R-4020", "R-4099"]
+    event_type: Literal["R-1000", "R-4010", "R-4020", "R-4099", "R-9000"]
     taxpayer_number: str = Field(pattern=r"^[0-9A-Z]{8,14}$")
     period: str = Field(pattern=r"^20[1-9][0-9]-(0[1-9]|1[0-2])$")
     environment: Literal[1, 2]
+
+
+class ExclusionCreateRequest(StrictModel):
+    event_ids: list[UUID] = Field(min_length=1, max_length=500)
 
 
 class BatchEventSummary(StrictModel):

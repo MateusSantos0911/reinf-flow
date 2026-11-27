@@ -33,6 +33,7 @@ from .api_schemas import (
     BatchTransmitRequest,
     EventListResponse,
     EventResponse,
+    ExclusionCreateRequest,
     ImportResult,
     PipelineGroupRequest,
     R1000PreflightRequest,
@@ -48,6 +49,7 @@ from .config import settings
 from .db import Base, engine, get_session
 from .event_schemas import R4010Request, R4020Request, R4099Request
 from .excel_export import build_batches_workbook
+from .exclusion import monitor_summary, request_exclusions
 from .history import event_details, event_flags, record_event_history
 from .models import (
     Batch,
@@ -309,7 +311,7 @@ def post_r4099(payload: R4099Request, session: SessionDep) -> EventResponse:
 @app.get("/api/v1/events", response_model=list[EventListResponse])
 def list_events(
     session: SessionDep,
-    event_type: Annotated[str | None, Query(pattern=r"^R-(1000|4010|4020|4099)$")] = None,
+    event_type: Annotated[str | None, Query(pattern=r"^R-(1000|4010|4020|4099|9000)$")] = None,
     event_status: Annotated[str | None, Query(alias="status")] = None,
     period: Annotated[str | None, Query(pattern=r"^20[1-9][0-9]-(0[1-9]|1[0-2])$")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
@@ -361,7 +363,9 @@ def edit_event(event_id: UUID, payload: dict, session: SessionDep) -> EventRespo
             detail="só é possível editar eventos aguardando assinatura ou assinados que ainda "
             "não entraram em lote",
         )
-    model = EDIT_MODELS[old.event_type]
+    model = EDIT_MODELS.get(old.event_type)
+    if model is None:
+        raise HTTPException(status_code=409, detail=f"edição do {old.event_type} não disponível")
     try:
         request = model.model_validate(payload)
     except ValidationError as exc:
@@ -404,6 +408,55 @@ def edit_event(event_id: UUID, payload: dict, session: SessionDep) -> EventRespo
     )
     session.commit()
     return to_event_response(new)
+
+
+@app.post("/api/v1/events/{event_id}/correction", response_model=EventResponse)
+def correct_event(event_id: UUID, payload: dict, session: SessionDep) -> EventResponse:
+    """Gera um novo evento a partir de um rejeitado; o rejeitado fica no histórico."""
+    original = session.get(Event, event_id)
+    if not original:
+        raise HTTPException(status_code=404, detail="evento não encontrado")
+    if original.status not in {EventStatus.REJECTED.value, EventStatus.TECHNICAL_ERROR.value}:
+        raise HTTPException(status_code=409, detail="só eventos com erro podem ser corrigidos")
+    model = EDIT_MODELS.get(original.event_type)
+    if model is None:
+        raise HTTPException(
+            status_code=409, detail=f"correção do {original.event_type} não disponível"
+        )
+    try:
+        request = model.model_validate(payload)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False)) from exc
+    if request.external_id and request.external_id == original.external_id:
+        raise HTTPException(
+            status_code=422,
+            detail="use um identificador interno diferente do evento rejeitado",
+        )
+    try:
+        new = create_event(session, original.event_type, request, None)
+    except ValueError as exc:
+        session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    record_event_history(session, original, "corrected", f"Nova versão: {new.event_xml_id}")
+    record_event_history(
+        session, new, "edited", f"Correção do evento rejeitado {original.event_xml_id}"
+    )
+    session.commit()
+    return to_event_response(new)
+
+
+@app.post("/api/v1/exclusions")
+def post_exclusions(payload: ExclusionCreateRequest, session: SessionDep) -> dict:
+    try:
+        return request_exclusions(session, payload.event_ids)
+    except ValueError as exc:
+        session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/monitor")
+def read_monitor(session: SessionDep) -> dict:
+    return monitor_summary(session)
 
 
 @app.get("/api/v1/events/{event_id}/xml")
@@ -609,7 +662,7 @@ def list_batches(
 def export_batches_xlsx(
     session: SessionDep,
     _local_access: Annotated[None, Depends(require_local_request)],
-    event_type: Annotated[str | None, Query(pattern=r"^R-(1000|4010|4020|4099)$")] = None,
+    event_type: Annotated[str | None, Query(pattern=r"^R-(1000|4010|4020|4099|9000)$")] = None,
     batch_status: Annotated[str | None, Query(alias="status")] = None,
     period: Annotated[str | None, Query(pattern=r"^20[1-9][0-9]-(0[1-9]|1[0-2])$")] = None,
     receipt: Annotated[str | None, Query(pattern=r"^(with|without)$")] = None,

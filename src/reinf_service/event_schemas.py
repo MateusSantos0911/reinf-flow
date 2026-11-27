@@ -299,6 +299,23 @@ class ResponsibleInformation(StrictModel):
     email: str | None = Field(default=None, max_length=60)
 
 
+RECEIPT_PATTERN = r"^[0-9]{1,18}-[0-9]{2}-[0-9]{4}-([0-9]{4}|[0-9]{6})-[0-9]{1,18}$"
+
+
+class ExclusionInfo(StrictModel):
+    event_type: Literal["R-4010", "R-4020"]
+    receipt_number: str = Field(pattern=RECEIPT_PATTERN)
+
+
+class R9000Request(StrictModel):
+    """R-9000: exclusão de evento já aceito (perApur = identity.period)."""
+
+    external_id: str | None = Field(default=None, max_length=100)
+    identity: ClosureIdentity
+    contributor: Contributor
+    exclusion: ExclusionInfo
+
+
 class R4099Request(StrictModel):
     external_id: str | None = Field(default=None, max_length=100)
     identity: ClosureIdentity

@@ -19,6 +19,9 @@ ACTION_LABELS = {
     "accepted": "Aceito pela Receita",
     "rejected": "Rejeitado pela Receita",
     "technical_error": "Erro técnico",
+    "exclusion_requested": "Exclusão solicitada (R-9000)",
+    "excluded": "Excluído na Receita",
+    "corrected": "Corrigido em novo evento",
 }
 
 EXCLUDED_RECEIPT_STATUSES = {"excluded", "deleted"}

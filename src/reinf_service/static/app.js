@@ -1,8 +1,8 @@
-const state = { events: [], allEvents: [], batches: [], pipeline: null, eventDetail: null, editingEvent: null, health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
+const state = { events: [], allEvents: [], batches: [], pipeline: null, eventDetail: null, editingEvent: null, monitor: null, health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
 const eventTypeByView = {r4010:"R-4010",r4020:"R-4020"};
 const roleNames = {admin:"Administrador",operator:"Operador",viewer:"Visualizador"};
-const subtitles = {dashboard:"Aqui você gera, assina, transmite e acompanha os eventos da EFD-Reinf da PGE-RJ.",pipeline:"O que falta fazer, etapa por etapa, até o recibo da Receita.",r1000:"Cadastro do contribuinte, pré-requisito dos demais eventos.",r4010:"Pagamentos e créditos a pessoas físicas.",r4020:"Pagamentos e créditos a pessoas jurídicas.",r4099:"Fechamento ou reabertura da série R-4000 por competência.",import:"Pagamentos do R-4010 em uma única planilha.",events:"Eventos gerados, assinatura e criação de lotes.",batches:"Protocolos, recibos e retornos da Receita.",settings:"Empresa, certificado A1, usuários e auditoria."};
-const titles = {dashboard:"Bem-vindo ao Reinf Flow",pipeline:"Pendências",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar planilha",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
+const subtitles = {dashboard:"Aqui você gera, assina, transmite e acompanha os eventos da EFD-Reinf da PGE-RJ.",pipeline:"O que falta fazer, etapa por etapa, até o recibo da Receita.",monitor:"Rejeições, lotes com erro e falhas de comunicação com a Receita.",r1000:"Cadastro do contribuinte, pré-requisito dos demais eventos.",r4010:"Pagamentos e créditos a pessoas físicas.",r4020:"Pagamentos e créditos a pessoas jurídicas.",r4099:"Fechamento ou reabertura da série R-4000 por competência.",import:"Pagamentos do R-4010 em uma única planilha.",events:"Eventos gerados, assinatura e criação de lotes.",batches:"Protocolos, recibos e retornos da Receita.",settings:"Empresa, certificado A1, usuários e auditoria."};
+const titles = {dashboard:"Bem-vindo ao Reinf Flow",pipeline:"Pendências",monitor:"Monitor de falhas",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar planilha",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
 const statusNames = {draft:"Rascunho",generated:"Aguardando assinatura",signed:"Assinado",queued:"Na fila",batched:"Em lote",submitted:"Transmitido",processing:"Processando",accepted:"Aceito",rejected:"Rejeitado",technical_error:"Erro técnico",created:"Criado",processed:"Processado",partial:"ERRO",active:"Ativo"};
 
 const $ = (selector, root=document) => root.querySelector(selector);
@@ -112,6 +112,7 @@ function showView(name) {
   $("#page-subtitle").textContent = subtitles[name] || "";
   toggleMenu(false);
   if (name === "pipeline") loadPipeline();
+  if (name === "monitor") loadMonitor();
   if (name === "events") loadEvents();
   if (name === "batches") loadBatches();
   if (name === "settings") loadSettings();
@@ -218,7 +219,7 @@ function renderEvents() {
   $("#event-filter-summary").textContent = `${state.events.length} evento(s) encontrado(s)`;
   $("#select-all-events").checked = false;
   body.innerHTML = state.events.length ? state.events.map(item => {
-    const selectable = ["generated", "signed"].includes(item.status);
+    const selectable = ["generated", "signed"].includes(item.status) || canExclude(item);
     return `<tr><td><input type="checkbox" class="event-check" value="${item.id}" ${selectable ? "" : "disabled"}></td><td><strong>${item.event_type}</strong><br><small>${escapeHtml(item.external_id || item.event_xml_id)}</small></td><td>${item.period}</td><td>${escapeHtml(item.taxpayer_number)}</td><td>${statusLabel(item.status)}${item.error_message ? `<br><small class="error-text">${escapeHtml(item.error_message)}</small>` : ""}</td>${markCell(item.excluded, "Excluído na Receita", "ex")}${markCell(item.has_receipt, item.receipt_number ? `Recibo ${escapeHtml(item.receipt_number)}` : "Tem recibo")}${markCell(item.validated, "Assinado e validado no leiaute oficial")}${eventActions(item)}</tr>`;
   }).join("") : `<tr><td colspan="9" class="empty">${onlyNew ? "Nenhum evento novo aguardando assinatura." : "Nenhum evento encontrado com esses filtros."}</td></tr>`;
   $$(".event-view", body).forEach(button => button.addEventListener("click", () => openEventDetails(button.dataset.eventId)));
@@ -448,6 +449,10 @@ function eventDataSummary(detail) {
     rows.push(["Validade", `${p.validity?.start || "—"}${p.validity?.end ? ` até ${p.validity.end}` : ""}`]);
     rows.push(["Classificação tributária", p.registration?.tax_classification || "—"]);
     rows.push(["Contato", p.registration?.contact?.name || "—"]);
+  } else if (detail.event_type === "R-9000") {
+    rows.push(["Evento excluído", p.exclusion?.event_type || "—"]);
+    rows.push(["Recibo excluído", p.exclusion?.receipt_number || "—"]);
+    rows.push(["Competência", detail.period]);
   } else if (detail.event_type === "R-4099") {
     rows.push(["Operação", p.closing ? "Fechamento" : "Reabertura"]);
   }
@@ -460,7 +465,7 @@ async function openEventDetails(eventId) {
   $("#event-detail-summary").innerHTML = '<div class="detail-loading">Carregando evento…</div>';
   ["#event-detail-marks", "#event-detail-occurrence", "#event-detail-data", "#event-detail-history", "#event-xml-actions", "#event-detail-json"].forEach(selector => { $(selector).innerHTML = ""; });
   $("#event-xml-panel").classList.add("hidden");
-  $("#event-detail-edit").classList.add("hidden");
+  ["#event-detail-edit", "#event-detail-exclude", "#event-detail-correct"].forEach(selector => $(selector).classList.add("hidden"));
   dialog.showModal();
   try {
     const detail = await api(`/api/v1/events/${eventId}/details`);
@@ -488,6 +493,8 @@ async function openEventDetails(eventId) {
     $("#event-detail-json").textContent = JSON.stringify(compact(detail.payload), null, 2);
     const editable = detail.editable && EDITABLE_FORM_TYPES[detail.event_type] && canOperate();
     $("#event-detail-edit").classList.toggle("hidden", !editable);
+    $("#event-detail-exclude").classList.toggle("hidden", !(canExclude(detail) && canOperate()));
+    $("#event-detail-correct").classList.toggle("hidden", !(canCorrect(detail) && canOperate()));
   } catch (error) {
     $("#event-detail-summary").innerHTML = `<div class="result-box error">${escapeHtml(error.message)}</div>`;
   }
@@ -540,17 +547,23 @@ function fillEventForm(payload) {
   syncEventRequirements();
 }
 
-async function startEdit(eventId) {
+async function startEdit(eventId, mode="edit") {
   try {
     const detail = state.eventDetail?.id === eventId ? state.eventDetail : await api(`/api/v1/events/${eventId}/details`);
     const view = EDITABLE_FORM_TYPES[detail.event_type];
-    if (!view || !detail.editable) return toast("Este evento não pode mais ser editado.", true);
-    $("#event-detail-dialog").close();
+    const allowed = mode === "correct" ? canCorrect(detail) : detail.editable;
+    if (!view || !allowed) return toast(mode === "correct" ? "Este evento não pode ser corrigido por aqui." : "Este evento não pode mais ser editado.", true);
+    if ($("#event-detail-dialog").open) $("#event-detail-dialog").close();
     state.editingEvent = null;
     showView(view);
     fillEventForm(detail.payload);
-    state.editingEvent = {id: detail.id, xmlId: detail.event_xml_id, view};
-    $("#edit-event-id").textContent = detail.event_xml_id;
+    const form = $("#event-form");
+    if (mode === "correct" && form.elements.external_id.value) form.elements.external_id.value = `${form.elements.external_id.value}-corr`.slice(0, 100);
+    state.editingEvent = {id: detail.id, xmlId: detail.event_xml_id, view, mode};
+    const xmlId = escapeHtml(detail.event_xml_id);
+    $("#edit-banner-text").innerHTML = mode === "correct"
+      ? `Corrigindo o evento rejeitado <code>${xmlId}</code>${detail.error_code ? ` (ocorrência ${escapeHtml(detail.error_code)})` : ""}. Ao gerar o XML, nasce um <strong>novo evento</strong>; o rejeitado fica no histórico.`
+      : `Editando o evento <code>${xmlId}</code>. Ao gerar o XML, a nova versão substitui a anterior e precisa ser <strong>assinada de novo</strong>.`;
     $("#edit-banner").classList.remove("hidden");
   } catch (error) { toast(`Não foi possível abrir a edição: ${error.message}`, true); }
 }
@@ -560,6 +573,77 @@ function cancelEdit(resetForm=true) {
   state.editingEvent = null;
   $("#edit-banner").classList.add("hidden");
   if (wasEditing && resetForm) switchEventType();
+}
+
+/* Monitor de falhas, exclusão (R-9000) e correção de eventos rejeitados */
+const EXCLUDABLE_TYPES = ["R-4010", "R-4020"];
+const FAILED_STATUSES = ["rejected", "technical_error"];
+const jobKinds = {submit_batch: "Envio do lote", query_batch: "Consulta do retorno"};
+
+function canExclude(item) { return EXCLUDABLE_TYPES.includes(item.event_type) && item.status === "accepted" && item.has_receipt; }
+function canCorrect(item) { return Boolean(EDITABLE_FORM_TYPES[item.event_type]) && FAILED_STATUSES.includes(item.status); }
+
+async function requestExclusion(ids) {
+  if (!ids.length) return toast("Selecione eventos aceitos, com recibo, para excluir.", true);
+  const question = `Gerar ${ids.length} evento(s) R-9000 de exclusão?\n\nNada é enviado agora: depois, assine, monte o lote e transmita pelo painel de Pendências. Quando a Receita aceitar, o recibo original fica marcado como excluído (Exc.).`;
+  if (!window.confirm(question)) return;
+  try {
+    const result = await api("/api/v1/exclusions", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({event_ids: ids})});
+    const skipped = result.skipped.length ? ` ${result.skipped.length} não puderam ser excluído(s): ${result.skipped.map(item => item.reason).filter((v, i, a) => a.indexOf(v) === i).join("; ")}.` : "";
+    toast(`${result.created.length} R-9000 gerado(s), aguardando assinatura.${skipped}`, result.created.length === 0);
+    $("#event-detail-dialog").open && $("#event-detail-dialog").close();
+    await Promise.all([loadEvents(), loadAllEvents(), loadPipeline()]);
+  } catch (error) { toast(`Exclusão: ${error.message}`, true); }
+}
+
+function excludeSelected() {
+  const ids = selectedEventIds();
+  const chosen = state.events.filter(item => ids.includes(item.id));
+  const valid = chosen.filter(canExclude);
+  if (!valid.length) return toast("Selecione eventos R-4010 ou R-4020 aceitos, com recibo ativo.", true);
+  if (valid.length !== chosen.length) return toast("Para excluir, selecione somente eventos aceitos com recibo (as outras ações usam eventos novos ou assinados).", true);
+  requestExclusion(valid.map(item => item.id));
+}
+
+function monitorEventRow(item) {
+  const correct = canCorrect(item) && canOperate() ? `<button type="button" class="btn primary monitor-correct" data-event-id="${item.id}">Corrigir</button>` : "";
+  return `<tr><td><span class="event-type-chip">${escapeHtml(item.event_type)}</span><br><small>${escapeHtml(item.external_id || item.event_xml_id)}</small></td><td>${escapeHtml(item.period)}</td><td>${statusLabel(item.status)}</td><td class="error-sample">${item.error_code ? `<strong>${escapeHtml(item.error_code)}</strong> ` : ""}${escapeHtml(item.error_message || "Sem descrição")}</td><td>${formatDate(item.updated_at)}</td><td class="row-actions"><button type="button" class="btn secondary monitor-view" data-event-id="${item.id}">Visualizar</button>${correct}</td></tr>`;
+}
+
+function renderMonitor() {
+  const data = state.monitor;
+  if (!data) return;
+  const { totals } = data;
+  $$("[data-monitor]").forEach(item => {
+    const value = totals[item.dataset.monitor] || 0;
+    item.textContent = value;
+    item.classList.toggle("has-failures", value > 0);
+  });
+  $("#monitor-retrying").textContent = totals.retrying ? `${totals.retrying} ainda em nova tentativa automática` : "Envios ou consultas que esgotaram as tentativas";
+  $("#monitor-occurrences").innerHTML = data.occurrences.length ? data.occurrences.map(item =>
+    `<tr><td><strong>${escapeHtml(item.error_code)}</strong></td><td>${escapeHtml(item.error_message)}</td><td>${item.event_types.map(type => `<span class="event-type-chip">${escapeHtml(type)}</span>`).join(" ")}</td><td class="num"><strong>${item.count}</strong></td><td>${formatDate(item.last_at)}</td></tr>`).join("")
+    : emptyRow(5, "Nenhuma ocorrência de erro. Tudo certo por aqui.");
+  $("#monitor-events").innerHTML = data.events.length ? data.events.map(monitorEventRow).join("") : emptyRow(6, "Nenhum evento com falha.");
+  $("#monitor-batches").innerHTML = data.batches.length ? data.batches.map(batch =>
+    `<tr><td><code>${escapeHtml(batch.id.slice(0, 8))}</code></td><td>${batch.event_types.map(type => `<span class="event-type-chip">${escapeHtml(type)}</span>`).join(" ")} · ${batch.count}</td><td>${batch.protocol ? `<code>${escapeHtml(batch.protocol)}</code>` : "—"}</td><td>${statusLabel(batch.status)}</td><td class="error-sample">${escapeHtml(batch.last_error || "Veja as ocorrências nos detalhes")}</td><td><button type="button" class="btn secondary monitor-batch" data-batch-id="${batch.id}">Detalhes</button></td></tr>`).join("")
+    : emptyRow(6, "Nenhum lote com falha.");
+  $("#monitor-jobs").innerHTML = data.jobs.length ? data.jobs.map(job =>
+    `<tr><td>${jobKinds[job.kind] || escapeHtml(job.kind)}</td><td><code>${escapeHtml(job.batch_id.slice(0, 8))}</code></td><td class="num">${job.attempts}</td><td>${job.status === "failed" ? '<span class="badge error">Tentativas esgotadas</span>' : `<span class="badge warn">Nova tentativa ${formatDate(job.next_try_at)}</span>`}</td><td class="error-sample">${escapeHtml(job.last_error || "")}</td></tr>`).join("")
+    : emptyRow(5, "Nenhuma falha de comunicação registrada.");
+  $$(".monitor-view").forEach(button => button.addEventListener("click", () => openEventDetails(button.dataset.eventId)));
+  $$(".monitor-correct").forEach(button => button.addEventListener("click", () => startEdit(button.dataset.eventId, "correct")));
+  $$(".monitor-batch").forEach(button => button.addEventListener("click", () => openBatchDetails(button.dataset.batchId)));
+  const failures = totals.rejected + totals.technical + totals.batches + totals.jobs;
+  const badge = $("#nav-failure-count");
+  badge.textContent = failures;
+  badge.classList.toggle("hidden", failures === 0);
+}
+
+async function loadMonitor() {
+  try {
+    state.monitor = await api("/api/v1/monitor");
+    renderMonitor();
+  } catch (error) { toast(`Não foi possível carregar o monitor: ${error.message}`, true); }
 }
 
 /* Painel de pendentes: esteira Assinar → Montar lote → Transmitir → Retorno */
@@ -783,12 +867,15 @@ async function createPendingEvent() {
   const type = (state.pendingEventType || currentEventType()).toLowerCase().replace("-","");
   const editing = state.editingEvent;
   try {
-    const result = editing
-      ? await api(`/api/v1/events/${editing.id}`, {method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(state.pendingPayload)})
-      : await api(`/api/v1/events/${type}`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state.pendingPayload)});
+    const body = {headers:{"Content-Type":"application/json"},body:JSON.stringify(state.pendingPayload)};
+    const result = !editing
+      ? await api(`/api/v1/events/${type}`, {method:"POST", ...body})
+      : editing.mode === "correct"
+        ? await api(`/api/v1/events/${editing.id}/correction`, {method:"POST", ...body})
+        : await api(`/api/v1/events/${editing.id}`, {method:"PUT", ...body});
     $("#review-dialog").close();
     if (editing) cancelEdit(false);
-    toast(editing ? `${result.event_type} atualizado. A nova versão precisa ser assinada.` : `${result.event_type} validado e XML gerado.`);
+    toast(!editing ? `${result.event_type} validado e XML gerado.` : editing.mode === "correct" ? `${result.event_type} corrigido em um novo evento, aguardando assinatura.` : `${result.event_type} atualizado. A nova versão precisa ser assinada.`);
     await Promise.all([loadEvents(), loadAllEvents()]);
     showView("events");
   } catch (error) { toast(`Não foi possível gerar o evento: ${error.message}`, true); }
@@ -1046,6 +1133,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#event-detail-edit").addEventListener("click",()=>state.eventDetail && startEdit(state.eventDetail.id));
   $("#close-event-xml").addEventListener("click",()=>$("#event-xml-panel").classList.add("hidden"));
   $("#cancel-edit").addEventListener("click",()=>cancelEdit(true));
+  $("#exclude-selected").addEventListener("click",excludeSelected);
+  $("#event-detail-exclude").addEventListener("click",()=>state.eventDetail && requestExclusion([state.eventDetail.id]));
+  $("#event-detail-correct").addEventListener("click",()=>state.eventDetail && startEdit(state.eventDetail.id,"correct"));
   $("#close-xml-preview").addEventListener("click",()=>$("#batch-xml-panel").classList.add("hidden"));
   $("#preflight-form").addEventListener("submit",runPreflight); $("#company-form").addEventListener("submit",addCompany); $("#user-form").addEventListener("submit",addUser); $("#certificate-form").addEventListener("submit",uploadCertificate); $("#import-form").addEventListener("submit",importWorkbook); $("#closing-form").addEventListener("submit",createClosing);
   ["responsible_name","responsible_cpf","responsible_phone","responsible_email"].forEach(name => $("#closing-form").elements[name].addEventListener("input", syncClosingRequirements));
@@ -1064,8 +1154,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#event-filter-new").addEventListener("click",()=>{$("#event-filter-type").value="";$("#event-filter-status").value="generated";$("#event-filter-period").value="";loadEvents();});
   ["#batch-filter-type","#batch-filter-status","#batch-filter-period","#batch-filter-receipt"].forEach(selector=>$(selector).addEventListener("change",renderBatches));
   $("#batch-filter-reset").addEventListener("click",()=>{$("#batch-filter-type").value="";$("#batch-filter-status").value="";$("#batch-filter-period").value="";$("#batch-filter-receipt").value="";renderBatches();});
-  $("#refresh-all").addEventListener("click",async()=>{await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches(),loadPipeline()]);toast("Dados atualizados.");}); $("#refresh-batches").addEventListener("click",loadBatches); $("#export-batches").addEventListener("click",exportBatches);
+  $("#refresh-all").addEventListener("click",async()=>{await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches(),loadPipeline(),loadMonitor()]);toast("Dados atualizados.");}); $("#refresh-batches").addEventListener("click",loadBatches); $("#export-batches").addEventListener("click",exportBatches);
   const now=new Date();const month=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;$('input[name="period"]',$("#event-form")).value=month;$('input[name="period"]',$("#preflight-form")).value=month;$('input[name="period"]',$("#closing-form")).value=month;$('#r1000-form input[name="validity_start"]').value=month;switchR1000Operation();switchR1000Contributor();switchR1000EFR();
   $$("#pipeline-steps a").forEach(link=>link.addEventListener("click",event=>{event.preventDefault();$(link.getAttribute("href")).scrollIntoView({behavior:"smooth",block:"start"});}));
-  await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches(),loadPipeline()]);
+  await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches(),loadPipeline(),loadMonitor()]);
 });

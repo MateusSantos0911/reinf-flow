@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from lxml import etree
 
-from .event_xml_builders import build_r4010, build_r4020, build_r4099
+from .event_xml_builders import build_r4010, build_r4020, build_r4099, build_r9000
 from .xml_utils import LOTE_NS, child, parse_xml, qname, serialize_xml
 
-__all__ = ["build_batch", "build_r4010", "build_r4020", "build_r4099"]
+__all__ = ["build_batch", "build_r4010", "build_r4020", "build_r4099", "build_r9000"]
 
 
 def build_batch(signed_event_xmls: list[str]) -> bytes:

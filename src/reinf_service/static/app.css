@@ -311,3 +311,11 @@ th.mark,td.mark{width:52px;text-align:center}
 .raw-data pre{max-height:320px;overflow:auto;padding:12px;border-radius:8px;background:#f6f6f6;font-size:12px}
 @media(max-width:720px){.kv-grid{grid-template-columns:1fr}.edit-banner{flex-wrap:wrap}}
 .timeline li>div{display:flex;flex-direction:column;gap:2px}
+/* Monitor de falhas e exclusão (R-9000) */
+.nav-count.danger{background:var(--danger)}
+.monitor-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-bottom:24px}
+.monitor-cards strong.has-failures{color:var(--danger)}
+.btn.danger-outline{border:1px solid var(--danger);background:#fff;color:var(--danger)}
+.btn.danger-outline:hover{background:var(--danger-bg)}
+@media(max-width:1100px){.monitor-cards{grid-template-columns:1fr 1fr}}
+@media(max-width:720px){.monitor-cards{grid-template-columns:1fr}}

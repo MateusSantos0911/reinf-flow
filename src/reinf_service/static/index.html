@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reinf Flow — Mensageria EFD-Reinf · PGE-RJ</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261126-7">
+  <link rel="stylesheet" href="/static/app.css?v=20261126-8">
 </head>
 <body>
   <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -22,6 +22,7 @@
     <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h4"/><path d="M14.5 8 19 12l-4.5 4M19 12H9.5"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 11A7.5 7.5 0 0 0 6 6.5L4.5 8"/><path d="M4.5 4v4h4M4.5 13A7.5 7.5 0 0 0 18 17.5l1.5-1.5"/><path d="M19.5 20v-4h-4"/></symbol>
     <symbol id="i-flow" viewBox="0 0 24 24"><rect x="3.5" y="4" width="6" height="5" rx="1"/><rect x="14.5" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M9.5 6.5h5M17.5 9v3H12v3M6.5 9v3H12"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 21 19.5H3L12 4Z"/><path d="M12 10v4.5M12 17v.5"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.5v.5"/></symbol>
   </svg>
 
@@ -42,6 +43,7 @@
           <button class="nav-item sub" data-view="import"><svg class="icon"><use href="#i-upload"/></svg>Importar planilha</button>
           <button class="nav-item sub" data-view="events"><svg class="icon"><use href="#i-file"/></svg>Eventos e XMLs</button>
           <button class="nav-item sub" data-view="batches"><svg class="icon"><use href="#i-send"/></svg>Lotes e recibos</button>
+          <button class="nav-item sub" data-view="monitor"><svg class="icon"><use href="#i-alert"/></svg>Monitor de falhas<span class="nav-count danger hidden" id="nav-failure-count"></span></button>
           <button class="nav-item" data-view="settings"><svg class="icon"><use href="#i-gear"/></svg>Administração</button>
         </nav>
         <a class="pge-brand" href="/" aria-label="Reinf Flow — Procuradoria Geral do Estado do Rio de Janeiro">
@@ -169,7 +171,7 @@
     </section>
 
     <section id="view-r4000-event" class="view">
-      <div id="edit-banner" class="pge-alert info edit-banner hidden"><svg class="icon"><use href="#i-info"/></svg><span>Editando o evento <code id="edit-event-id"></code>. Ao gerar o XML, a nova versão substitui a anterior e precisa ser <strong>assinada de novo</strong>.</span><button type="button" class="btn secondary" id="cancel-edit">Cancelar edição</button></div>
+      <div id="edit-banner" class="pge-alert info edit-banner hidden"><svg class="icon"><use href="#i-info"/></svg><span id="edit-banner-text"></span><button type="button" class="btn secondary" id="cancel-edit">Cancelar edição</button></div>
       <div class="stepper"><span class="active">1 <b>Identificação</b></span><i></i><span>2 <b>Pagamentos</b></span><i></i><span>3 <b>Revisão e XML</b></span></div>
       <form id="event-form" data-event-type="R-4010" aria-describedby="event-required-note beneficiary-info">
         <article class="card form-section">
@@ -283,11 +285,40 @@
       </article>
     </section>
 
+    <section id="view-monitor" class="view">
+      <div class="monitor-cards">
+        <article class="stat"><span>Eventos rejeitados</span><strong data-monitor="rejected">0</strong><small>Ocorrências devolvidas pela Receita</small></article>
+        <article class="stat"><span>Erros técnicos</span><strong data-monitor="technical">0</strong><small>Eventos que falharam fora da validação</small></article>
+        <article class="stat"><span>Lotes com falha</span><strong data-monitor="batches">0</strong><small>Rejeitados, com erro ou parciais</small></article>
+        <article class="stat"><span>Comunicação com a Receita</span><strong data-monitor="jobs">0</strong><small id="monitor-retrying">Envios ou consultas que esgotaram as tentativas</small></article>
+      </div>
+
+      <article class="card">
+        <div class="card-head"><div><p class="eyebrow">OCORRÊNCIAS</p><h3>Ocorrências mais frequentes</h3><p class="muted">Agrupadas pelo código devolvido. Corrigir a causa uma vez costuma resolver vários eventos.</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Código</th><th>Mensagem</th><th>Eventos</th><th class="num">Qtde.</th><th>Última vez</th></tr></thead><tbody id="monitor-occurrences"></tbody></table></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><p class="eyebrow">EVENTOS</p><h3>Eventos com falha</h3><p class="muted">"Corrigir" abre o formulário preenchido e gera um novo evento; o rejeitado fica registrado no histórico.</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Evento</th><th>Competência</th><th>Situação</th><th>Ocorrência</th><th>Atualizado em</th><th>Ações</th></tr></thead><tbody id="monitor-events"></tbody></table></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><p class="eyebrow">LOTES</p><h3>Lotes com falha</h3></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Lote</th><th>Eventos</th><th>Protocolo</th><th>Situação</th><th>Último erro</th><th>Ação</th></tr></thead><tbody id="monitor-batches"></tbody></table></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><p class="eyebrow">COMUNICAÇÃO</p><h3>Falhas de comunicação com a Receita</h3><p class="muted">Tentativas de envio ou de consulta que falharam (por exemplo, serviço fora do ar). O sistema tenta de novo até 8 vezes.</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Operação</th><th>Lote</th><th class="num">Tentativas</th><th>Situação</th><th>Erro</th></tr></thead><tbody id="monitor-jobs"></tbody></table></div>
+      </article>
+    </section>
+
     <section id="view-events" class="view">
       <article class="card">
-        <div class="card-head"><div><p class="muted">A abertura mostra somente eventos novos, aguardando assinatura. Use os filtros para consultar eventos que já seguiram no processo.</p></div><div class="inline-actions"><button class="btn secondary" id="sign-selected">Assinar selecionados</button><button class="btn primary" id="batch-selected">Criar lote</button></div></div>
+        <div class="card-head"><div><p class="muted">A abertura mostra somente eventos novos, aguardando assinatura. Use os filtros para consultar eventos que já seguiram no processo.</p></div><div class="inline-actions"><button class="btn secondary" id="exclude-selected" title="Gera um R-9000 para cada evento aceito selecionado">Solicitar exclusão</button><button class="btn secondary" id="sign-selected">Assinar selecionados</button><button class="btn primary" id="batch-selected">Criar lote</button></div></div>
         <div class="filters event-filters">
-          <label class="filter-field"><span>Tipo de evento</span><select id="event-filter-type"><option value="">Todos os eventos</option><option>R-1000</option><option>R-4010</option><option>R-4020</option><option>R-4099</option></select></label>
+          <label class="filter-field"><span>Tipo de evento</span><select id="event-filter-type"><option value="">Todos os eventos</option><option>R-1000</option><option>R-4010</option><option>R-4020</option><option>R-4099</option><option value="R-9000">R-9000 · Exclusão</option></select></label>
           <label class="filter-field"><span>Situação</span><select id="event-filter-status"><option value="generated" selected>Novos — aguardando assinatura</option><option value="">Todos os estados</option><option value="signed">Assinado</option><option value="queued">Na fila</option><option value="batched">Em lote</option><option value="submitted">Transmitido</option><option value="processing">Processando</option><option value="accepted">Aceito</option><option value="rejected">Rejeitado</option><option value="technical_error">Erro técnico</option></select></label>
           <label class="filter-field"><span>Competência</span><input id="event-filter-period" type="month"></label>
           <button type="button" class="btn secondary" id="event-filter-new">Somente novos</button>
@@ -302,7 +333,7 @@
       <article class="card">
         <div class="card-head"><div><p class="muted">Consulte o tipo do evento, competência, protocolo e recibo diretamente na lista. Abra os detalhes para ver os XMLs enviados e devolvidos pela Receita.</p></div><div class="inline-actions"><button class="btn secondary" id="export-batches">Exportar Excel</button><button class="btn secondary" id="refresh-batches">Atualizar</button></div></div>
         <div class="filters batch-filters">
-          <label class="filter-field"><span>Tipo de evento</span><select id="batch-filter-type"><option value="">Todos os eventos</option><option>R-1000</option><option>R-4010</option><option>R-4020</option><option>R-4099</option></select></label>
+          <label class="filter-field"><span>Tipo de evento</span><select id="batch-filter-type"><option value="">Todos os eventos</option><option>R-1000</option><option>R-4010</option><option>R-4020</option><option>R-4099</option><option value="R-9000">R-9000 · Exclusão</option></select></label>
           <label class="filter-field"><span>Situação do lote</span><select id="batch-filter-status"><option value="">Todos os estados</option><option value="created">Criado</option><option value="queued">Na fila</option><option value="submitted">Transmitido</option><option value="processing">Processando</option><option value="processed">Processado</option><option value="partial">ERRO</option><option value="rejected">Rejeitado</option><option value="technical_error">Erro técnico</option></select></label>
           <label class="filter-field"><span>Competência</span><input id="batch-filter-period" type="month"></label>
           <label class="filter-field"><span>Recibo</span><select id="batch-filter-receipt"><option value="">Com ou sem recibo</option><option value="with">Somente com recibo</option><option value="without">Somente sem recibo</option></select></label>
@@ -327,7 +358,7 @@
         <section id="event-xml-panel" class="xml-panel hidden"><div class="xml-panel-head"><strong id="event-xml-title">XML</strong><button type="button" class="link-button" id="close-event-xml">Ocultar</button></div><pre id="event-xml-preview"></pre></section>
         <details class="raw-data"><summary><strong>Todos os dados do evento</strong><span>Conteúdo completo usado para gerar o XML</span></summary><pre id="event-detail-json"></pre></details>
       </div>
-      <div class="dialog-actions"><button type="button" class="btn primary hidden" id="event-detail-edit">Editar</button><button type="button" class="btn secondary" data-close-event-dialog>Fechar</button></div>
+      <div class="dialog-actions"><button type="button" class="btn danger-outline hidden" id="event-detail-exclude">Solicitar exclusão (R-9000)</button><button type="button" class="btn primary hidden" id="event-detail-correct">Corrigir</button><button type="button" class="btn primary hidden" id="event-detail-edit">Editar</button><button type="button" class="btn secondary" data-close-event-dialog>Fechar</button></div>
     </dialog>
 
     <dialog id="batch-detail-dialog" class="batch-detail-dialog">
@@ -397,6 +428,6 @@
       <details class="advanced-payment"><summary><strong>Dados avançados deste pagamento</strong><span>RRA, deduções, processos, exterior ou SCP/FCI</span></summary><label>JSON avançado<textarea class="payment-advanced-json" rows="6" spellcheck="false" placeholder='{"deductions": [], "exempt_income": [], "rra": null}'></textarea></label></details>
     </div>
   </template>
-  <script src="/static/app.js?v=20261126-4" defer></script>
+  <script src="/static/app.js?v=20261126-5" defer></script>
 </body>
 </html>

@@ -12,10 +12,12 @@ from .event_schemas import (
     R4010Request,
     R4020Request,
     R4099Request,
+    R9000Request,
 )
 from .xml_utils import R4010_NS, R4020_NS, child, money, qname, serialize_xml
 
 R4099_NS = "http://www.reinf.esocial.gov.br/schemas/evt4099FechamentoDirf/v2_01_02"
+R9000_NS = "http://www.reinf.esocial.gov.br/schemas/evtExclusao/v2_01_02"
 
 
 def _decimal_one(value: Decimal) -> str:
@@ -337,4 +339,22 @@ def build_r4099(data: R4099Request, event_xml_id: str) -> bytes:
     closing = child(event, R4099_NS, "infoFech")
     # Manual do Usuário EFD-Reinf 2.1.2.1: 0 = fechamento; 1 = reabertura.
     child(closing, R4099_NS, "fechRet", 0 if data.closing else 1)
+    return serialize_xml(root)
+
+
+def build_r9000(data: R9000Request, event_xml_id: str) -> bytes:
+    root = etree.Element(qname(R9000_NS, "Reinf"), nsmap={None: R9000_NS})
+    event = child(root, R9000_NS, "evtExclusao")
+    event.set("id", event_xml_id)
+    identity = child(event, R9000_NS, "ideEvento")
+    child(identity, R9000_NS, "tpAmb", data.identity.environment)
+    child(identity, R9000_NS, "procEmi", 1)
+    child(identity, R9000_NS, "verProc", data.identity.process_version)
+    contributor = child(event, R9000_NS, "ideContri")
+    child(contributor, R9000_NS, "tpInsc", data.contributor.registration_type)
+    child(contributor, R9000_NS, "nrInsc", data.contributor.registration_number)
+    info = child(event, R9000_NS, "infoExclusao")
+    child(info, R9000_NS, "tpEvento", data.exclusion.event_type)
+    child(info, R9000_NS, "nrRecEvt", data.exclusion.receipt_number)
+    child(info, R9000_NS, "perApur", data.identity.period)
     return serialize_xml(root)

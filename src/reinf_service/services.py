@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .config import settings
 from .event_id import generate_event_xml_id, normalize_registration
-from .event_schemas import R4010Request, R4020Request, R4099Request
+from .event_schemas import R4010Request, R4020Request, R4099Request, R9000Request
 from .history import record_event_history
 from .models import (
     Batch,
@@ -31,7 +31,7 @@ from .rule_engine import get_rule_engine
 from .schema_catalog import get_schema_catalog
 from .signing import A1Certificate, sign_event_xml
 from .tenancy import current_company_id
-from .xml_builders import build_batch, build_r4010, build_r4020, build_r4099
+from .xml_builders import build_batch, build_r4010, build_r4020, build_r4099, build_r9000
 from .xsd_validation import validate_xml
 
 
@@ -75,7 +75,7 @@ def _validate_business_rules(event_type: str, request) -> None:
 def create_event(
     session: Session,
     event_type: str,
-    request: R1000Request | R4010Request | R4020Request | R4099Request,
+    request: R1000Request | R4010Request | R4020Request | R4099Request | R9000Request,
     certificate: A1Certificate | None,
 ) -> Event:
     existing = None
@@ -111,6 +111,7 @@ def create_event(
         "R-4010": build_r4010,
         "R-4020": build_r4020,
         "R-4099": build_r4099,
+        "R-9000": build_r9000,
     }
     try:
         unsigned = builders[event_type](request, event_xml_id)
@@ -465,6 +466,10 @@ class WorkerService:
                 record_event_history(
                     self.session, event, "accepted", f"Recibo {result.receipt_number}"
                 )
+                if event.event_type == "R-9000":
+                    from .exclusion import apply_accepted_exclusion
+
+                    apply_accepted_exclusion(self.session, event)
                 self.session.add(
                     Receipt(
                         event_id=event.id,

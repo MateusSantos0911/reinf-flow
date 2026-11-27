@@ -17,7 +17,8 @@
         "batch-return": "retornoLoteEventosAssincrono-v1_00_00.xsd",
         "receipt-query": "retornoRecibosChaveEvento-v1_05_01.xsd",
         "R-4099": "R-4099-evt4099FechamentoDirf-v2_01_02.xsd",
-        "R-1000": "R-1000-evtInfoContribuinte-v2_01_02.xsd"
+        "R-1000": "R-1000-evtInfoContribuinte-v2_01_02.xsd",
+        "R-9000": "R-9000-evtExclusao-v2_01_02.xsd"
       },
       "deployments": {
         "restricted": {

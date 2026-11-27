@@ -40,7 +40,7 @@ def due_date(event_type: str, period: str) -> date | None:
 
     Feriados não são considerados; o R-1000 não tem prazo mensal.
     """
-    if event_type == "R-1000":
+    if event_type in {"R-1000", "R-9000"}:
         return None
     year, month = (int(part) for part in period.split("-"))
     year, month = (year + 1, 1) if month == 12 else (year, month + 1)
