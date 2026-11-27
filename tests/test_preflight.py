@@ -78,5 +78,5 @@ def test_batch_is_blocked_without_active_r1000_preflight():
         )
         session.add(event)
         session.commit()
-        with pytest.raises(ValueError, match="active R-1000 preflight"):
+        with pytest.raises(ValueError, match="consulte o R-1000 ativo"):
             create_batch_record(session, [event.id])

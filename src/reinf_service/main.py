@@ -34,6 +34,7 @@ from .api_schemas import (
     EventListResponse,
     EventResponse,
     ImportResult,
+    PipelineGroupRequest,
     R1000PreflightRequest,
     R1000PreflightResponse,
     ReferenceLookupResponse,
@@ -48,6 +49,7 @@ from .db import Base, engine, get_session
 from .event_schemas import R4010Request, R4020Request, R4099Request
 from .excel_export import build_batches_workbook
 from .models import Batch, BatchEvent, BatchStatus, Event, EventStatus, Job, JobStatus, Receipt
+from .pipeline import batch_group, build_summary, sign_group
 from .preflight import refresh_r1000_preflight
 from .r1000 import R1000Request
 from .reinf_client import ReinfClient
@@ -188,7 +190,7 @@ def active_certificate(session: Session, request: Request) -> A1Certificate:
         except (RuntimeError, TypeError, ValueError) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
     if certificate is None:
-        raise HTTPException(status_code=503, detail="A1 certificate is not configured")
+        raise HTTPException(status_code=503, detail="o certificado A1 não está configurado (Administração › Certificado)")
     return certificate
 
 
@@ -428,6 +430,56 @@ def transmit_batch(
 
     batch = get_batch(session, batch_id)
     return to_batch_response(batch)
+
+
+@app.get("/api/v1/pipeline")
+def read_pipeline(session: SessionDep) -> dict:
+    return build_summary(session)
+
+
+@app.post("/api/v1/pipeline/sign")
+def pipeline_sign(payload: PipelineGroupRequest, request: Request, session: SessionDep) -> dict:
+    request_certificate = active_certificate(session, request)
+
+    def schema_path_for(event_type: str, environment: int):
+        return get_schema_catalog().select(event_type, environment).path
+
+    try:
+        signed = sign_group(
+            session,
+            request_certificate,
+            schema_path_for,
+            payload.event_type,
+            payload.taxpayer_number,
+            payload.period,
+            payload.environment,
+        )
+    except ValueError as exc:
+        session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SchemaReleaseUnavailable as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"signed": signed}
+
+
+@app.post("/api/v1/pipeline/batch")
+def pipeline_batch(payload: PipelineGroupRequest, session: SessionDep) -> dict:
+    try:
+        batches = batch_group(
+            session,
+            payload.event_type,
+            payload.taxpayer_number,
+            payload.period,
+            payload.environment,
+        )
+    except ValueError as exc:
+        session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SchemaReleaseUnavailable as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"batches": [str(batch.id) for batch in batches]}
 
 
 @app.post("/api/v1/preflight/r1000", response_model=R1000PreflightResponse)

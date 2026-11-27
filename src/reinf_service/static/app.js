@@ -1,8 +1,8 @@
-const state = { events: [], allEvents: [], batches: [], health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
+const state = { events: [], allEvents: [], batches: [], pipeline: null, health: null, pendingPayload: null, pendingEventType: null, auth: null, csrf: null };
 const eventTypeByView = {r4010:"R-4010",r4020:"R-4020"};
 const roleNames = {admin:"Administrador",operator:"Operador",viewer:"Visualizador"};
-const subtitles = {dashboard:"Aqui você gera, assina, transmite e acompanha os eventos da EFD-Reinf da PGE-RJ.",r1000:"Cadastro do contribuinte, pré-requisito dos demais eventos.",r4010:"Pagamentos e créditos a pessoas físicas.",r4020:"Pagamentos e créditos a pessoas jurídicas.",r4099:"Fechamento ou reabertura da série R-4000 por competência.",import:"Pagamentos do R-4010 em uma única planilha.",events:"Eventos gerados, assinatura e criação de lotes.",batches:"Protocolos, recibos e retornos da Receita.",settings:"Empresa, certificado A1, usuários e auditoria."};
-const titles = {dashboard:"Bem-vindo ao Reinf Flow",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar planilha",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
+const subtitles = {dashboard:"Aqui você gera, assina, transmite e acompanha os eventos da EFD-Reinf da PGE-RJ.",pipeline:"O que falta fazer, etapa por etapa, até o recibo da Receita.",r1000:"Cadastro do contribuinte, pré-requisito dos demais eventos.",r4010:"Pagamentos e créditos a pessoas físicas.",r4020:"Pagamentos e créditos a pessoas jurídicas.",r4099:"Fechamento ou reabertura da série R-4000 por competência.",import:"Pagamentos do R-4010 em uma única planilha.",events:"Eventos gerados, assinatura e criação de lotes.",batches:"Protocolos, recibos e retornos da Receita.",settings:"Empresa, certificado A1, usuários e auditoria."};
+const titles = {dashboard:"Bem-vindo ao Reinf Flow",pipeline:"Pendências",r1000:"R-1000 · Informações do contribuinte",r4010:"R-4010 · Beneficiário pessoa física",r4020:"R-4020 · Beneficiário pessoa jurídica",r4099:"R-4099 · Fechamento e reabertura",import:"Importar planilha",events:"Eventos e XMLs",batches:"Lotes e recibos",settings:"Administração"};
 const statusNames = {draft:"Rascunho",generated:"Aguardando assinatura",signed:"Assinado",queued:"Na fila",batched:"Em lote",submitted:"Transmitido",processing:"Processando",accepted:"Aceito",rejected:"Rejeitado",technical_error:"Erro técnico",created:"Criado",processed:"Processado",partial:"ERRO",active:"Ativo"};
 
 const $ = (selector, root=document) => root.querySelector(selector);
@@ -110,6 +110,7 @@ function showView(name) {
   $("#page-title").textContent = titles[name];
   $("#page-subtitle").textContent = subtitles[name] || "";
   toggleMenu(false);
+  if (name === "pipeline") loadPipeline();
   if (name === "events") loadEvents();
   if (name === "batches") loadBatches();
   if (name === "settings") loadSettings();
@@ -377,13 +378,140 @@ async function transmitBatch(button) {
       body:JSON.stringify({confirmation:environment})
     });
     toast(result.status === "processed" ? "Lote processado pela Receita." : `Lote: ${statusNames[result.status] || result.status}.`);
-    await Promise.all([loadBatches(), loadEvents(), loadAllEvents()]);
+    await Promise.all([loadBatches(), loadEvents(), loadAllEvents(), loadPipeline()]);
   } catch (error) {
     toast(`Transmissão: ${error.message}`, true);
-    await Promise.all([loadBatches(), loadEvents(), loadAllEvents()]);
+    await Promise.all([loadBatches(), loadEvents(), loadAllEvents(), loadPipeline()]);
   } finally {
     button.disabled = false;
     button.textContent = original;
+  }
+}
+
+/* Painel de pendentes: esteira Assinar → Montar lote → Transmitir → Retorno */
+const environmentNames = {1:"Produção", 2:"Produção restrita"};
+
+function canOperate() { return state.auth?.company?.role !== "viewer"; }
+
+function shortDate(value) {
+  if (!value) return "—";
+  const [year, month, day] = value.slice(0, 10).split("-");
+  return `${day}/${month}/${year}`;
+}
+
+function deadlineBadge(group) {
+  if (!group.due_date) return '<span class="muted">Sem prazo mensal</span>';
+  const when = shortDate(group.due_date);
+  if (group.days_left < 0) return `<span class="badge error">Vencido em ${when}</span>`;
+  if (group.days_left === 0) return '<span class="badge error">Vence hoje</span>';
+  if (group.days_left <= 5) return `<span class="badge warn">Vence em ${group.days_left} dia(s) · ${when}</span>`;
+  return `<span class="badge">${when}</span>`;
+}
+
+function groupAttributes(group) {
+  return `data-event-type="${escapeHtml(group.event_type)}" data-taxpayer="${escapeHtml(group.taxpayer_number)}" data-period="${escapeHtml(group.period)}" data-environment="${group.environment}"`;
+}
+
+function emptyRow(columns, text) { return `<tr><td colspan="${columns}" class="empty">${text}</td></tr>`; }
+
+function groupRow(group, action) {
+  return `<tr><td><span class="event-type-chip">${escapeHtml(group.event_type)}</span></td><td>${escapeHtml(group.taxpayer_number)}</td><td>${escapeHtml(group.period)}</td><td>${environmentNames[group.environment] || group.environment}</td><td class="num"><strong>${group.count}</strong></td><td>${deadlineBadge(group)}</td><td>${action}</td></tr>`;
+}
+
+function batchCells(batch) {
+  const types = batch.event_types.map(type => `<span class="event-type-chip">${escapeHtml(type)}</span>`).join(" ");
+  return { types, periods: escapeHtml(batch.periods.join(", ")), short: escapeHtml(batch.id.slice(0, 8)) };
+}
+
+function renderPipeline() {
+  const data = state.pipeline;
+  if (!data) return;
+  const { totals, stages } = data;
+  $$("#pipeline-steps [data-total]").forEach(item => {
+    const value = totals[item.dataset.total] || 0;
+    item.textContent = value;
+    item.closest("li").classList.toggle("has-items", value > 0);
+  });
+  $("#pipeline-accepted").textContent = `${totals.accepted} evento(s) aceito(s) com recibo.`;
+  const disabled = canOperate() ? "" : ' disabled title="Seu perfil é somente de consulta"';
+
+  $("#pipeline-sign").innerHTML = stages.sign.length ? stages.sign.map(group => groupRow(group,
+    `<button class="btn primary pipeline-sign" ${groupAttributes(group)}${disabled}>Assinar ${group.count}</button>`)).join("")
+    : emptyRow(7, "Nenhum evento aguardando assinatura.");
+
+  $("#pipeline-batch").innerHTML = stages.batch.length ? stages.batch.map(group => {
+    const lots = Math.ceil(group.count / 50);
+    return groupRow(group, `<button class="btn primary pipeline-batch" ${groupAttributes(group)}${disabled}>Montar ${lots} lote${lots > 1 ? "s" : ""}</button>`);
+  }).join("") : emptyRow(7, "Nenhum evento assinado esperando lote.");
+
+  $("#pipeline-transmit").innerHTML = stages.transmit.length ? stages.transmit.map(batch => {
+    const cells = batchCells(batch);
+    return `<tr><td><code>${cells.short}</code></td><td>${cells.types}</td><td>${cells.periods}</td><td>${environmentNames[batch.environment] || batch.environment}</td><td class="num"><strong>${batch.count}</strong></td><td>${formatDate(batch.created_at)}</td><td class="batch-actions"><button class="btn primary pipeline-transmit" data-batch-id="${batch.id}" data-environment="${batch.environment}"${disabled}>Transmitir</button><button class="btn secondary pipeline-details" data-batch-id="${batch.id}">Detalhes</button></td></tr>`;
+  }).join("") : emptyRow(7, "Nenhum lote esperando transmissão.");
+
+  $("#pipeline-waiting").innerHTML = stages.waiting.length ? stages.waiting.map(batch => {
+    const cells = batchCells(batch);
+    const protocol = batch.protocol ? `<code>${escapeHtml(batch.protocol)}</code>` : "—";
+    return `<tr><td><code>${cells.short}</code></td><td>${protocol}</td><td>${cells.types}</td><td>${cells.periods}</td><td class="num"><strong>${batch.count}</strong></td><td>${statusLabel(batch.status)}</td><td class="batch-actions"><button class="btn primary pipeline-transmit" data-batch-id="${batch.id}" data-environment="${batch.environment}"${disabled}>Consultar retorno</button><button class="btn secondary pipeline-details" data-batch-id="${batch.id}">Detalhes</button></td></tr>`;
+  }).join("") : emptyRow(7, "Nenhum lote aguardando retorno.");
+
+  $("#pipeline-errors").innerHTML = stages.errors.length ? stages.errors.map(group =>
+    `<tr><td><span class="event-type-chip">${escapeHtml(group.event_type)}</span></td><td>${escapeHtml(group.taxpayer_number)}</td><td>${escapeHtml(group.period)}</td><td class="num"><strong>${group.count}</strong></td><td class="error-sample">${escapeHtml(group.sample_error || "Abra os eventos para ver a ocorrência.")}</td><td><button class="btn secondary pipeline-errors" ${groupAttributes(group)}>Ver eventos</button></td></tr>`).join("")
+    : emptyRow(6, "Nenhum evento com erro.");
+
+  $$(".pipeline-sign").forEach(button => button.addEventListener("click", () => pipelineGroupAction(button, "sign")));
+  $$(".pipeline-batch").forEach(button => button.addEventListener("click", () => pipelineGroupAction(button, "batch")));
+  $$(".pipeline-transmit").forEach(button => button.addEventListener("click", () => transmitBatch(button)));
+  $$(".pipeline-details").forEach(button => button.addEventListener("click", () => openBatchDetails(button.dataset.batchId)));
+  $$(".pipeline-errors").forEach(button => button.addEventListener("click", () => {
+    $("#event-filter-type").value = button.dataset.eventType;
+    $("#event-filter-status").value = "";
+    $("#event-filter-period").value = button.dataset.period;
+    showView("events");
+  }));
+
+  const pending = totals.sign + totals.batch + totals.transmit + totals.waiting + totals.errors;
+  const count = $("#nav-pending-count");
+  count.textContent = pending;
+  count.classList.toggle("hidden", pending === 0);
+  $("#pending-banner").classList.toggle("hidden", pending === 0);
+  const parts = [];
+  if (totals.sign) parts.push(`${totals.sign} para assinar`);
+  if (totals.batch) parts.push(`${totals.batch} para montar lote`);
+  if (totals.transmit) parts.push(`${totals.transmit} lote(s) para transmitir`);
+  if (totals.waiting) parts.push(`${totals.waiting} lote(s) aguardando retorno`);
+  if (totals.errors) parts.push(`${totals.errors} com erro`);
+  $("#pending-banner-text").textContent = `Pendências: ${parts.join(" · ")}`;
+}
+
+async function loadPipeline() {
+  try {
+    state.pipeline = await api("/api/v1/pipeline");
+    renderPipeline();
+  } catch (error) {
+    toast(`Não foi possível carregar as pendências: ${error.message}`, true);
+  }
+}
+
+async function pipelineGroupAction(button, action) {
+  const group = { event_type: button.dataset.eventType, taxpayer_number: button.dataset.taxpayer, period: button.dataset.period, environment: Number(button.dataset.environment) };
+  const label = `${group.event_type} · ${group.period} · ${environmentNames[group.environment]}`;
+  const question = action === "sign"
+    ? `Assinar com o certificado A1 todos os eventos aguardando assinatura de ${label}?`
+    : `Montar lote(s) com os eventos assinados de ${label}? Nada será transmitido agora.`;
+  if (!window.confirm(question)) return;
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Processando…";
+  try {
+    const result = await api(`/api/v1/pipeline/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(group) });
+    toast(action === "sign" ? `${result.signed} evento(s) assinado(s).` : `${result.batches.length} lote(s) montado(s). Transmita na etapa 3.`);
+  } catch (error) {
+    toast(`${action === "sign" ? "Assinatura" : "Montagem do lote"}: ${error.message}`, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+    await Promise.all([loadPipeline(), loadEvents(), loadAllEvents(), loadBatches()]);
   }
 }
 
@@ -754,7 +882,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#event-filter-new").addEventListener("click",()=>{$("#event-filter-type").value="";$("#event-filter-status").value="generated";$("#event-filter-period").value="";loadEvents();});
   ["#batch-filter-type","#batch-filter-status","#batch-filter-period","#batch-filter-receipt"].forEach(selector=>$(selector).addEventListener("change",renderBatches));
   $("#batch-filter-reset").addEventListener("click",()=>{$("#batch-filter-type").value="";$("#batch-filter-status").value="";$("#batch-filter-period").value="";$("#batch-filter-receipt").value="";renderBatches();});
-  $("#refresh-all").addEventListener("click",async()=>{await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches()]);toast("Dados atualizados.");}); $("#refresh-batches").addEventListener("click",loadBatches); $("#export-batches").addEventListener("click",exportBatches);
+  $("#refresh-all").addEventListener("click",async()=>{await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches(),loadPipeline()]);toast("Dados atualizados.");}); $("#refresh-batches").addEventListener("click",loadBatches); $("#export-batches").addEventListener("click",exportBatches);
   const now=new Date();const month=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;$('input[name="period"]',$("#event-form")).value=month;$('input[name="period"]',$("#preflight-form")).value=month;$('input[name="period"]',$("#closing-form")).value=month;$('#r1000-form input[name="validity_start"]').value=month;switchR1000Operation();switchR1000Contributor();switchR1000EFR();
-  await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches()]);
+  $$("#pipeline-steps a").forEach(link=>link.addEventListener("click",event=>{event.preventDefault();$(link.getAttribute("href")).scrollIntoView({behavior:"smooth",block:"start"});}));
+  await Promise.all([loadHealth(),loadEvents(),loadAllEvents(),loadBatches(),loadPipeline()]);
 });

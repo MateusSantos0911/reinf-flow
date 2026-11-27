@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reinf Flow — Mensageria EFD-Reinf · PGE-RJ</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261126-2">
+  <link rel="stylesheet" href="/static/app.css?v=20261126-5">
 </head>
 <body>
   <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -21,6 +21,7 @@
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 20c.7-3.3 3.2-5 6.5-5s5.8 1.7 6.5 5"/></symbol>
     <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h4"/><path d="M14.5 8 19 12l-4.5 4M19 12H9.5"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 11A7.5 7.5 0 0 0 6 6.5L4.5 8"/><path d="M4.5 4v4h4M4.5 13A7.5 7.5 0 0 0 18 17.5l1.5-1.5"/><path d="M19.5 20v-4h-4"/></symbol>
+    <symbol id="i-flow" viewBox="0 0 24 24"><rect x="3.5" y="4" width="6" height="5" rx="1"/><rect x="14.5" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M9.5 6.5h5M17.5 9v3H12v3M6.5 9v3H12"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.5v.5"/></symbol>
   </svg>
 
@@ -31,6 +32,7 @@
         <button id="menu-toggle" class="menu-button" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="nav"><svg class="icon"><use href="#i-menu"/></svg></button>
         <nav id="nav" class="pge-menu hidden" aria-label="Menu principal">
           <button class="nav-item active" data-view="dashboard"><svg class="icon"><use href="#i-home"/></svg>Início</button>
+          <button class="nav-item" data-view="pipeline"><svg class="icon"><use href="#i-flow"/></svg>Pendências<span class="nav-count hidden" id="nav-pending-count"></span></button>
           <p class="menu-group">Eventos</p>
           <button class="nav-item sub" data-view="r1000"><svg class="icon"><use href="#i-building"/></svg>R-1000 · Contribuinte</button>
           <button class="nav-item sub" data-view="r4010"><svg class="icon"><use href="#i-person"/></svg>R-4010 · Pessoa física</button>
@@ -65,6 +67,7 @@
 
     <section id="view-dashboard" class="view active">
       <div id="restricted-notice" class="pge-alert info"><svg class="icon"><use href="#i-info"/></svg><span><strong>Ambiente de produção restrita.</strong> Os envios servem para teste e não têm valor fiscal.</span></div>
+      <button type="button" id="pending-banner" class="pending-banner hidden" data-go="pipeline"><svg class="icon"><use href="#i-flow"/></svg><span><strong id="pending-banner-text"></strong><small>Abra o painel de pendências para assinar, montar lotes e acompanhar os envios.</small></span><b>Ver pendências →</b></button>
       <div class="feature-grid">
         <button type="button" class="feature-card" data-go="r1000"><svg class="icon"><use href="#i-building"/></svg><h2>R-1000 · Contribuinte</h2><p>Cadastre ou consulte as informações do contribuinte. É o primeiro evento a enviar.</p></button>
         <button type="button" class="feature-card" data-go="r4010"><svg class="icon"><use href="#i-person"/></svg><h2>R-4010 · Pessoa física</h2><p>Informe pagamentos e créditos a beneficiários pessoas físicas, com o IR retido.</p></button>
@@ -242,6 +245,43 @@
       </div>
     </section>
 
+    <section id="view-pipeline" class="view">
+      <div class="pge-alert info"><svg class="icon"><use href="#i-info"/></svg><span>Os eventos ficam agrupados por tipo, contribuinte, competência e ambiente. <strong>Nada é transmitido à Receita sem a sua confirmação</strong> na etapa Transmitir.</span></div>
+      <ol class="pipeline-steps" id="pipeline-steps">
+        <li><a href="#stage-sign"><b>1</b><span>Assinar</span><strong data-total="sign">0</strong><small>eventos</small></a></li>
+        <li><a href="#stage-batch"><b>2</b><span>Montar lote</span><strong data-total="batch">0</strong><small>eventos</small></a></li>
+        <li><a href="#stage-transmit"><b>3</b><span>Transmitir</span><strong data-total="transmit">0</strong><small>lotes</small></a></li>
+        <li><a href="#stage-waiting"><b>4</b><span>Aguardando retorno</span><strong data-total="waiting">0</strong><small>lotes</small></a></li>
+        <li class="danger"><a href="#stage-errors"><b>!</b><span>Com erro</span><strong data-total="errors">0</strong><small>eventos</small></a></li>
+      </ol>
+      <p class="pipeline-foot"><span id="pipeline-accepted">0 eventos aceitos com recibo.</span></p>
+
+      <article class="card" id="stage-sign">
+        <div class="card-head"><div><p class="eyebrow">ETAPA 1</p><h3>Aguardando assinatura</h3><p class="muted">O XML já foi gerado e conferido pelas regras do sistema. A assinatura usa o certificado A1 da empresa e valida o XML no leiaute oficial.</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Evento</th><th>Contribuinte</th><th>Competência</th><th>Ambiente</th><th class="num">Qtde.</th><th>Prazo</th><th>Ação</th></tr></thead><tbody id="pipeline-sign"></tbody></table></div>
+      </article>
+
+      <article class="card" id="stage-batch">
+        <div class="card-head"><div><p class="eyebrow">ETAPA 2</p><h3>Prontos para lote</h3><p class="muted">Eventos assinados. Cada lote recebe até 50 eventos; grupos maiores viram vários lotes. Montar o lote não envia nada.</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Evento</th><th>Contribuinte</th><th>Competência</th><th>Ambiente</th><th class="num">Qtde.</th><th>Prazo</th><th>Ação</th></tr></thead><tbody id="pipeline-batch"></tbody></table></div>
+      </article>
+
+      <article class="card" id="stage-transmit">
+        <div class="card-head"><div><p class="eyebrow">ETAPA 3</p><h3>Lotes prontos para transmitir</h3><p class="muted">A transmissão pede confirmação do ambiente antes de enviar à Receita.</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Lote</th><th>Eventos</th><th>Competência</th><th>Ambiente</th><th class="num">Qtde.</th><th>Criado em</th><th>Ação</th></tr></thead><tbody id="pipeline-transmit"></tbody></table></div>
+      </article>
+
+      <article class="card" id="stage-waiting">
+        <div class="card-head"><div><p class="eyebrow">ETAPA 4</p><h3>Aguardando retorno da Receita</h3><p class="muted">Lotes já enviados. Consulte o retorno para receber recibos ou ocorrências.</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Lote</th><th>Protocolo</th><th>Eventos</th><th>Competência</th><th class="num">Qtde.</th><th>Situação</th><th>Ação</th></tr></thead><tbody id="pipeline-waiting"></tbody></table></div>
+      </article>
+
+      <article class="card" id="stage-errors">
+        <div class="card-head"><div><p class="eyebrow">ATENÇÃO</p><h3>Eventos com erro</h3><p class="muted">Rejeitados pela Receita ou com erro técnico. Corrija e gere novamente, ou retifique.</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Evento</th><th>Contribuinte</th><th>Competência</th><th class="num">Qtde.</th><th>Exemplo de ocorrência</th><th>Ação</th></tr></thead><tbody id="pipeline-errors"></tbody></table></div>
+      </article>
+    </section>
+
     <section id="view-events" class="view">
       <article class="card">
         <div class="card-head"><div><p class="muted">A abertura mostra somente eventos novos, aguardando assinatura. Use os filtros para consultar eventos que já seguiram no processo.</p></div><div class="inline-actions"><button class="btn secondary" id="sign-selected">Assinar selecionados</button><button class="btn primary" id="batch-selected">Criar lote</button></div></div>
@@ -338,6 +378,6 @@
       <details class="advanced-payment"><summary><strong>Dados avançados deste pagamento</strong><span>RRA, deduções, processos, exterior ou SCP/FCI</span></summary><label>JSON avançado<textarea class="payment-advanced-json" rows="6" spellcheck="false" placeholder='{"deductions": [], "exempt_income": [], "rra": null}'></textarea></label></details>
     </div>
   </template>
-  <script src="/static/app.js?v=20261126-1" defer></script>
+  <script src="/static/app.js?v=20261126-3" defer></script>
 </body>
 </html>

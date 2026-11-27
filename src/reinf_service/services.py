@@ -175,28 +175,28 @@ def has_active_r1000_preflight(
 def create_batch_record(session: Session, event_ids: list[UUID]) -> Batch:
     events = list(session.scalars(select(Event).where(Event.id.in_(event_ids))))
     if len(events) != len(set(event_ids)):
-        raise ValueError("one or more events do not exist")
+        raise ValueError("um ou mais eventos não existem")
     taxpayer_numbers = {event.taxpayer_number for event in events}
     environments = {event.environment for event in events}
     if len(taxpayer_numbers) != 1 or len(environments) != 1:
-        raise ValueError("all events in a batch must have the same taxpayer and environment")
+        raise ValueError("todos os eventos do lote precisam ser do mesmo contribuinte e do mesmo ambiente")
     if any(event.status != EventStatus.SIGNED.value for event in events):
-        raise ValueError("all events must be signed before batching")
+        raise ValueError("todos os eventos precisam estar assinados antes de montar o lote")
     if len(events) > 50:
-        raise ValueError("EFD-Reinf accepts at most 50 events per batch")
+        raise ValueError("a EFD-Reinf aceita no máximo 50 eventos por lote")
 
     event_types = {event.event_type for event in events}
     if "R-1000" in event_types:
         if event_types != {"R-1000"}:
             raise ValueError(
-                "R-1000 must be sent in its own batch and accepted before R-4010/R-4020"
+                "o R-1000 vai em lote próprio e precisa ser aceito antes dos R-4010/R-4020"
             )
     else:
         registration_types = {
             int(event.payload["contributor"]["registration_type"]) for event in events
         }
         if len(registration_types) != 1:
-            raise ValueError("all events must have the same taxpayer registration type")
+            raise ValueError("todos os eventos precisam ter o mesmo tipo de inscrição do contribuinte")
         registration_type = registration_types.pop()
         for period in {event.period for event in events}:
             if not has_active_r1000_preflight(
@@ -207,10 +207,10 @@ def create_batch_record(session: Session, event_ids: list[UUID]) -> Batch:
                 period,
             ):
                 raise ValueError(
-                    "an active R-1000 preflight checked in the last "
-                    f"{settings.r1000_preflight_max_age_hours} hours is required for "
-                    f"taxpayer {events[0].taxpayer_number}, environment "
-                    f"{events[0].environment}, period {period}"
+                    "antes de montar o lote, consulte o R-1000 ativo (consulta feita nas últimas "
+                    f"{settings.r1000_preflight_max_age_hours} horas) do contribuinte "
+                    f"{events[0].taxpayer_number}, ambiente {events[0].environment}, "
+                    f"competência {period}"
                 )
 
     batch_xml = build_batch([event.signed_xml for event in events if event.signed_xml])

@@ -252,3 +252,29 @@ dialog pre{max-height:60vh;margin:0;padding:22px;overflow:auto;background:#f6f6f
 .footer-band{padding-top:22px}
 .pge-logo-footer{display:block;width:165px;height:auto}
 @media(max-width:720px){.pge-logo{width:120px}}
+/* Painel de pendentes (esteira de envio) */
+.nav-count{margin-left:auto;min-width:22px;padding:2px 7px;border-radius:999px;background:var(--pge-gold);color:#fff;font-size:11px;font-weight:700;text-align:center}
+.pending-banner{appearance:none;display:flex;align-items:center;gap:14px;width:100%;margin-bottom:24px;padding:16px 20px;border:1px solid rgba(188,157,50,.45);border-left:4px solid var(--pge-gold);border-radius:12px;background:#fffaf0;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.pending-banner:hover{box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.pending-banner .icon{flex:none;width:26px;height:26px;color:var(--pge-gold-ink)}
+.pending-banner span{display:flex;flex-direction:column;gap:2px;flex:1}
+.pending-banner small{color:var(--muted)}
+.pending-banner b{color:var(--pge-blue);white-space:nowrap}
+.pipeline-steps{display:grid;grid-template-columns:repeat(5,1fr);gap:16px;margin:0 0 12px;padding:0;list-style:none;counter-reset:none}
+.pipeline-steps a{position:relative;display:flex;flex-direction:column;gap:4px;height:100%;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:#fff;color:inherit;text-decoration:none}
+.pipeline-steps a:hover{border-color:var(--pge-blue);box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.pipeline-steps b{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--tint);color:var(--pge-blue);font-size:13px}
+.pipeline-steps span{color:var(--muted-2);font-size:13px;font-weight:700}
+.pipeline-steps strong{color:var(--heading);font-size:28px;line-height:1.1}
+.pipeline-steps small{color:var(--muted);font-size:12px}
+.pipeline-steps li:not(:last-child) a::after{content:"";position:absolute;top:50%;right:-13px;width:10px;height:10px;border-top:2px solid #c3cad2;border-right:2px solid #c3cad2;transform:translateY(-50%) rotate(45deg)}
+.pipeline-steps li.danger b{background:var(--danger-bg);color:var(--danger)}
+.pipeline-steps li.has-items strong{color:var(--pge-blue)}
+.pipeline-steps li.danger.has-items strong{color:var(--danger)}
+.pipeline-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 24px;color:var(--muted)}
+.pipeline-foot .btn .icon{width:16px;height:16px;margin-right:6px}
+th.num,td.num{text-align:right}
+.error-sample{max-width:360px;color:var(--danger);font-size:12px}
+@media(max-width:1100px){.pipeline-steps{grid-template-columns:repeat(3,1fr)}.pipeline-steps li a::after{display:none}}
+@media(max-width:720px){.pipeline-steps{grid-template-columns:1fr 1fr}.pending-banner{flex-wrap:wrap}}
+#view-pipeline .batch-actions{display:flex;flex-wrap:wrap;gap:8px}
