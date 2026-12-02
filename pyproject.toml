@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "efd-reinf-service"
-version = "0.1.0"
-description = "API e worker para eventos da serie R-4000 da EFD-Reinf"
+version = "0.2.0"
+description = "Reinf Flow: mensageria da EFD-Reinf (R-1000, R-2010, R-2020, R-4010, R-4020, R-4099, R-9000)"
 requires-python = ">=3.11"
 dependencies = [
   "alembic>=1.13,<2",

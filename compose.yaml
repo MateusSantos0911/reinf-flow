@@ -32,8 +32,10 @@ services:
       - ./rules:/app/rules:ro
       - ./secrets:/run/secrets:ro
 
+  # Fila automática de envio: só sobe com --profile worker (transmissão é feita pela tela).
   worker:
     build: .
+    profiles: ["worker"]
     command: reinf-worker
     env_file: .env
     environment:

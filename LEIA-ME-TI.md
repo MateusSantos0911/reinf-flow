@@ -1,86 +1,160 @@
-# Entrega do EFD-Reinf Service à TI da PGE
+# Reinf Flow — entrega à TI da PGE-RJ
 
-Pacote de código-fonte preparado em 06/10/2026 para avaliação e instalação pela equipe de TI. Leia este arquivo antes do README original, que registra etapas anteriores do projeto.
+Pacote preparado em 02/12/2026 (versão 0.2.0) para avaliação e instalação em servidor da PGE.
+Leia este arquivo primeiro. O `README.md` traz detalhes técnicos complementares e
+`docs/DEPLOYMENT.md` o passo a passo de publicação com Docker.
 
-## O que foi entregue
+Contato do negócio (dono do sistema): Mateus dos Santos de Souza — PGE-RJ.
 
-- Backend Python/FastAPI e interface HTML, CSS e JavaScript.
-- Formulários R-1000, R-4010, R-4020 e R-4099.
-- Importação Excel/CSV, geração e validação XSD do XML, assinatura A1, lotes, transmissão e consulta de recibos.
-- Login, permissões por empresa, auditoria e recuperação de senha dependente de SMTP.
-- Migrações Alembic, SQLite para avaliação local e configuração PostgreSQL para servidor.
-- Dockerfile, Docker Compose, configuração Caddy/HTTPS e script de backup PostgreSQL.
-- Testes automatizados com exemplos anonimizados, schemas, modelo Excel vazio e documentos oficiais disponíveis no projeto.
-- Lista de versões instaladas no ambiente de origem em `requirements-validated.txt`.
+---
 
-Este é um projeto Python: o ZIP não é um instalador nem um executável independente. A TI precisa instalar as dependências e configurar o ambiente. A distribuição não contém ambiente virtual.
+## 1. O que é o sistema
 
-## Dados e credenciais
+O **Reinf Flow** é a **mensageria da EFD-Reinf** da PGE: recebe os dados (hoje por planilha),
+valida, gera o XML no leiaute oficial, assina com o certificado A1, monta os lotes, transmite à
+Receita Federal com confirmação do usuário e acompanha protocolos, recibos e rejeições.
 
-Foram excluídos: `.env`, `.env.production`, banco SQLite original, certificados PFX/P12/PEM, senhas, chaves de criptografia, logs, eventos/recibos reais, planilhas preenchidas e arquivos temporários. A instalação começa sem usuários e sem histórico fiscal. Referências aos documentos usados na instalação de origem foram substituídas nos exemplos de teste da cópia entregue.
+| Área | O que faz |
+|---|---|
+| Importar e enviar | Planilha com abas R-4010, R-2010 e R-2020 → validação linha a linha (as linhas com erro ficam de fora, com relatório Excel do motivo) → assinatura e lotes de até 50 eventos → transmissão com confirmação, tudo numa tela |
+| Pendências | Esteira Assinar → Montar lote → Transmitir → Aguardando retorno → Com erro, com prazo legal de cada competência |
+| Eventos (menu) | Consulta por evento (filtros por CPF/CNPJ, competência, situação, recibo), marcas Exc./Rec./Val., histórico, edição, correção e criação manual (exceções) |
+| Lotes e recibos | Protocolos, recibos, XMLs enviados e devolvidos, exportação Excel |
+| Monitor de falhas | Rejeições agrupadas por código, lotes com falha, falhas de comunicação com a Receita |
+| Exclusão | R-9000 gerado a partir do evento aceito, individual ou em lote |
+| Administração | Empresa, certificado A1 (gravado cifrado), usuários e perfis, auditoria, conferência do R-1000 |
 
-Os arquivos `.env.example` e `.env.production.example` são modelos, não configurações prontas. Certificado e senha devem ser cadastrados pelo responsável autorizado no ambiente de destino. O histórico local só deve ser migrado em procedimento separado, com autorização e canal institucional apropriado.
+Eventos suportados: **R-1000, R-2010, R-2020, R-4010, R-4020, R-4099 e R-9000** (leiaute 2.1.2,
+XSD com CNPJ alfanumérico, tabelas atualizadas até a NT 04/2026; NT 05/2026 conferida).
 
-## Avaliação local no Windows
+Ainda **em construção** (dependem de definição com a TI): importação de XML pronto e integração
+via API com os sistemas de origem.
 
-Pré-requisitos: Python 3.11 ou superior (origem: Python 3.12), acesso aos repositórios de dependências e PowerShell. Execute os comandos dentro da pasta extraída `efd-reinf-service`:
+## 2. Arquitetura
+
+- **Backend:** Python 3.12 + FastAPI (Uvicorn), SQLAlchemy, Alembic, lxml, signxml.
+- **Interface:** HTML/CSS/JavaScript estáticos servidos pela própria API (sem Node, sem build).
+- **Banco:** PostgreSQL no servidor (SQLite só para avaliação local).
+- **Serviços (Docker Compose):** `api`, `postgres`, `caddy` (HTTPS) e `backup` (pg_dump diário).
+  O `worker` (fila automática) é **opcional** e fica desligado por padrão — ver seção 6.
+- **Comunicação externa:** apenas com os webservices da EFD-Reinf (HTTPS com certificado A1).
+  Opcional: SMTP para recuperação de senha.
+
+## 3. Conteúdo do pacote
+
+| Pasta / arquivo | Conteúdo |
+|---|---|
+| `src/reinf_service/` | Código: API, regras, geração e assinatura de XML, comunicação com a Receita |
+| `src/reinf_service/static/` | Telas, imagens e planilha-modelo de importação |
+| `migrations/` | Migrações do banco (Alembic) |
+| `schemas/` | XSD oficiais da EFD-Reinf e `catalog.json` (qual XSD vale em cada ambiente) |
+| `tabelas/` | Tabelas de natureza de rendimento (Receita, 15/01/2026 + NT 04/2026) |
+| `rules/` | Regras complementares por vigência |
+| `tests/` | Testes automatizados (dados fictícios) |
+| `tools/gerar_modelo_planilha.py` | Gera a planilha-modelo de importação |
+| `Dockerfile`, `compose.production.yaml`, `deploy/` | Publicação em servidor (Caddy, backup, pré-verificação) |
+| `.env.example`, `.env.production.example` | Modelos de configuração (sem segredos) |
+| `requirements-validated.txt` | Versões exatas validadas no ambiente de origem |
+| `MANIFESTO-SHA256.csv` | Hash de cada arquivo entregue |
+| `docs/` | Guia de publicação e leiautes oficiais da EFD-Reinf |
+| `historico-git.bundle` (fora do ZIP do código, se enviado) | Histórico completo de alterações (git) |
+
+**Não estão no pacote:** `.env`, bancos de dados, certificados, senhas, chaves, eventos e
+recibos reais, planilhas preenchidas. A instalação começa vazia.
+
+## 4. Avaliação rápida no Windows (sem Docker)
+
+Pré-requisitos: Python 3.12 (3.11+ funciona) e acesso ao PyPI. Na pasta extraída:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]" -c requirements-validated.txt
+.\.venv\Scripts\python.exe -m pytest -q
 Copy-Item .env.example .env
-```
-
-No `.env`, mantenha `REINF_ENVIRONMENT=restricted`, configure `REINF_AUTH_ENABLED=true`, `REINF_COOKIE_SECURE=false` e `REINF_ALLOWED_HOSTS=localhost,127.0.0.1,testserver`. Para avaliar apenas a interface, deixe `REINF_PFX_PATH` e `REINF_PFX_PASSWORD` vazios.
-
-Gere uma chave para armazenamento cifrado de certificados e informe o resultado em `REINF_SECRETS_KEY` no `.env`; guarde-a em local seguro:
-
-```powershell
-.\.venv\Scripts\python.exe -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
 .\.venv\Scripts\alembic.exe upgrade head
+.\.venv\Scripts\reinf-import-tables.exe R-4010 "tabelas\EFD-REINF - Tabela R-4010.xlsx" --replace
+.\.venv\Scripts\reinf-import-tables.exe R-4020 "tabelas\EFD-REINF - Tabela R-4020.xlsx" --replace
 .\.venv\Scripts\uvicorn.exe reinf_service.main:app --host 127.0.0.1 --port 8000
 ```
 
-Abra `http://localhost:8000/login` e faça o cadastro inicial. O terminal deve permanecer aberto; `Ctrl+C` encerra a API. O endereço é acessível somente no computador que executa o serviço.
-
-Para carregar as tabelas de referência disponíveis neste pacote:
-
-```powershell
-.\.venv\Scripts\reinf-import-tables.exe R-4010 "tabelas\EFD-REINF - Tabela R-4010.xlsx" --replace
-.\.venv\Scripts\reinf-import-tables.exe R-4020 "tabelas\EFD-REINF - Tabela R-4020.xlsx" --replace
-```
-
-As tabelas incluídas são do pacote de 15/01/2026, complementadas em 26/11/2026 com as linhas da NT EFD-Reinf 04/2026 (natureza 11009 na Tabela 01, R-4010 e R-4020; natureza 20011 na Tabela 01). Os schemas e a auditoria documental incluídos refletem a seleção registrada em 07/08/2026. Esta entrega não atualiza nem certifica a vigência da documentação fiscal em 06/10/2026: conferir versões oficiais antes de homologação ou uso fiscal.
-
-## API e worker
-
-A API apresenta as telas e também possui uma ação de transmissão explícita. O worker processa a fila e pode transmitir lotes pendentes automaticamente quando iniciado. Para uma demonstração da interface, inicie somente a API e não acione transmissão.
-
-Para testar processamento de fila, após configurar certificado, empresa e ambiente autorizado, use outro terminal:
+Antes de subir a API, gere a chave que cifra o certificado A1 e coloque o resultado em
+`REINF_SECRETS_KEY` no `.env`:
 
 ```powershell
-.\.venv\Scripts\reinf-worker.exe
+.\.venv\Scripts\python.exe -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
 ```
 
-O cadastro R-1000 deve estar vigente no mesmo ambiente e período usados nos testes. Os serviços da Receita exigem conectividade HTTPS e autenticação com certificado A1. Produção restrita é o ambiente definido para este módulo. A configuração de infraestrutura chamada `production` nos arquivos Compose significa implantação do serviço em servidor; o modelo de variáveis mantém `REINF_ENVIRONMENT=restricted`.
+Abra `http://localhost:8000/login` e crie o primeiro administrador (o `.env.example` já vem com
+login ligado). Para só olhar as telas sem login, use `REINF_AUTH_ENABLED=false`.
 
-## Instalação em servidor institucional
+Os testes (`pytest`) devem terminar com todos aprovados (65 na entrega).
 
-Consulte `docs/DEPLOYMENT.md`, `compose.production.yaml`, `deploy/Caddyfile`, `deploy/preflight.py` e `deploy/backup.sh`. Use PostgreSQL, HTTPS, autenticação habilitada, nomes de host autorizados e segredos exclusivos do destino. SMTP precisa ser configurado para recuperação de senha por e-mail.
+## 5. Instalação em servidor (Docker)
 
-A TI deverá adaptar domínio, proxy, certificados HTTPS e backups à infraestrutura institucional. O comando Compose documentado inicia também o worker. Faça primeiro a avaliação sem dados fiscais e depois configure a operação autorizada. As rotinas de backup incluídas requerem armazenamento protegido e teste de restauração; a chave de criptografia deve ser preservada separadamente.
+Passo a passo completo em `docs/DEPLOYMENT.md`. Resumo:
 
-Não foi feita implantação ou homologação no servidor da PGE por meio deste pacote. As versões em `requirements-validated.txt` são um registro do ambiente Windows de origem; a instalação Linux/container deve ser validada pela TI.
-
-## Verificação e manutenção
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m ruff check src tests
+```bash
+cp .env.production.example .env.production      # e troque TODOS os valores
+docker compose --env-file .env.production -f compose.production.yaml up -d --build
+docker compose --env-file .env.production -f compose.production.yaml exec api \
+  reinf-import-tables R-4010 "tabelas/EFD-REINF - Tabela R-4010.xlsx" --replace
+docker compose --env-file .env.production -f compose.production.yaml exec api \
+  reinf-import-tables R-4020 "tabelas/EFD-REINF - Tabela R-4020.xlsx" --replace
 ```
 
-Antes da entrega, a cópia com testes anonimizados foi verificada. O erro de login causado pela tentativa de excluir um `AuthThrottle` ainda pendente foi corrigido em `src/reinf_service/auth.py`, com teste de regressão em `tests/test_auth_multitenancy.py`.
+Depois, em `https://SEU_DOMINIO/login`, crie o primeiro administrador (pede o
+`REINF_BOOTSTRAP_TOKEN`) e cadastre o certificado A1 em **Administração**.
 
-Os arquivos `.py` em `src/reinf_service` contêm as regras, API, persistência, assinatura e comunicação com a Receita; `src/reinf_service/static` contém a interface; `migrations` contém a evolução do banco; `schemas` contém os XSD; `rules` contém regras complementares por vigência.
+O que a TI precisa definir/adaptar:
 
-O arquivo `MANIFESTO-SHA256.csv` registra os hashes dos arquivos entregues. O SHA-256 do ZIP é fornecido em arquivo separado para conferência da transferência.
+- Servidor Linux com Docker, domínio interno e certificado HTTPS (o Caddy emite sozinho quando o
+  DNS é público; em rede interna, configurar o certificado institucional no `deploy/Caddyfile`).
+- Saída HTTPS do servidor para os webservices da EFD-Reinf (produção restrita e, depois, produção).
+- Cofre/guarda dos segredos: `POSTGRES_PASSWORD`, `REINF_SECRETS_KEY` (sem ela os certificados
+  cifrados não podem ser recuperados), `REINF_BOOTSTRAP_TOKEN`, credenciais SMTP.
+- Backup: a pasta `./backups` deve ir para armazenamento protegido, com teste de restauração.
+- SMTP institucional (opcional), para o "Esqueci minha senha".
+
+## 6. Regras de operação importantes
+
+- **Ambiente fiscal:** o modelo usa `REINF_ENVIRONMENT=restricted` (produção restrita, sem valor
+  fiscal). A passagem para produção é uma decisão do negócio: mudar a variável **e** ativar o
+  ambiente `production` em `schemas/catalog.json` depois de confirmar a vigência oficial.
+- **Nada é transmitido sem confirmação:** na tela, cada transmissão pede a confirmação do
+  ambiente. O serviço `worker` transmite a fila sozinho e por isso **não sobe com `up`**; só liga
+  com `--profile worker`, quando a PGE decidir operar assim.
+- **R-1000:** o contribuinte precisa ter o R-1000 ativo na Receita antes dos demais eventos. O
+  sistema confere isso antes de montar lotes (consulta à Receita feita na importação).
+- **Login próprio** (sem SSO): decisão do negócio, o sistema é de uso restrito. Perfis:
+  administrador, operador e visualizador (somente consulta). Toda ação de gravação é auditada.
+- **LGPD:** os dados (CPFs, valores pagos) ficam só no servidor da PGE. Os relatórios de
+  importação são gerados na hora e não ficam gravados.
+
+## 7. Manutenção
+
+```bash
+python -m pytest -q          # testes
+python -m ruff check src tests
+alembic upgrade head         # aplica migrações novas
+python tools/gerar_modelo_planilha.py   # regenera a planilha-modelo
+```
+
+- **Novas tabelas da Receita:** `reinf-import-tables R-4010|R-4020 arquivo.xlsx --replace`.
+- **Novo pacote de XSD:** copiar para `schemas/` e registrar em `schemas/catalog.json`.
+- **Nova migração de banco:** arquivo em `migrations/versions/` (ver os existentes).
+- O histórico de todas as alterações (o que mudou, quando e por quê) está no git
+  (`historico-git.bundle`: `git clone historico-git.bundle reinf-flow`).
+
+## 8. Pendências conhecidas
+
+1. **Teste com certificado A1 real** em produção restrita — ainda não feito (será a última etapa,
+   com autorização do negócio). Toda a parte de comunicação foi testada com respostas simuladas.
+2. Importação de XML e integração via API — aguardando definição do formato com a TI.
+3. Ambiente `production` está como `scheduled` em `schemas/catalog.json` — ativar só quando o
+   negócio autorizar o uso fiscal.
+4. Processos de não retenção do R-2010/R-2020 não entram pela planilha (só pela edição do evento).
+
+## 9. Conferência da entrega
+
+`MANIFESTO-SHA256.csv` traz o hash de cada arquivo. O hash do ZIP vem em arquivo `.sha256.txt`
+separado. No PowerShell: `Get-FileHash .\arquivo.zip -Algorithm SHA256`.

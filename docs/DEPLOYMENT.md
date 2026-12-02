@@ -22,6 +22,25 @@ O arquivo `compose.production.yaml` mantém o PostgreSQL em rede interna, expõe
 
 O Caddy obtém e renova o certificado HTTPS quando o DNS aponta para o servidor e as portas 80/443 estão acessíveis.
 
+Em rede interna (sem DNS público), troque no `deploy/Caddyfile` a emissão automática pelo certificado institucional (`tls /caminho/cert.pem /caminho/chave.pem`) ou publique atrás do proxy da PGE.
+
+## Tabelas de natureza de rendimento
+
+Depois de subir os serviços, carregue as tabelas que acompanham o pacote:
+
+```bash
+docker compose --env-file .env.production -f compose.production.yaml exec api reinf-import-tables R-4010 "tabelas/EFD-REINF - Tabela R-4010.xlsx" --replace
+docker compose --env-file .env.production -f compose.production.yaml exec api reinf-import-tables R-4020 "tabelas/EFD-REINF - Tabela R-4020.xlsx" --replace
+```
+
+## Fila automática (worker)
+
+O serviço `worker` transmite sozinho os lotes da fila e por isso **não sobe** com o comando acima: a transmissão é feita pela tela, com confirmação do usuário. Para ligar a fila automática (decisão do negócio):
+
+```bash
+docker compose --env-file .env.production -f compose.production.yaml --profile worker up -d
+```
+
 ## Primeiro administrador
 
 Acesse `https://SEU_DOMINIO/login`. Na instalação remota, informe também o `REINF_BOOTSTRAP_TOKEN`. O primeiro cadastro cria a empresa, o administrador e vincula eventual histórico migrado. Depois disso, o endpoint de instalação deixa de aceitar novos cadastros.

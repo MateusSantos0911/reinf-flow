@@ -118,8 +118,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="EFD-Reinf R-1000 e R-4000 API",
-    version="0.1.0",
+    title="Reinf Flow — Mensageria EFD-Reinf",
+    version="0.2.0",
     description="Geração, assinatura, lote e acompanhamento de eventos EFD-Reinf.",
     lifespan=lifespan,
 )

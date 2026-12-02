@@ -30,8 +30,11 @@ services:
     tmpfs: [/tmp]
     security_opt: ["no-new-privileges:true"]
 
+  # Fila automática de envio. NÃO sobe com "up": a transmissão é feita pela tela, com
+  # confirmação. Para ligar a fila, quando a PGE decidir: --profile worker
   worker:
     build: .
+    profiles: ["worker"]
     restart: unless-stopped
     command: ["sh", "-c", "alembic upgrade head && reinf-worker"]
     env_file: .env.production
