@@ -145,7 +145,69 @@ python tools/gerar_modelo_planilha.py   # regenera a planilha-modelo
 - O histórico de todas as alterações (o que mudou, quando e por quê) está no git
   (`historico-git.bundle`: `git clone historico-git.bundle reinf-flow`).
 
-## 8. Pendências conhecidas
+## 8. Como alterar o sistema
+
+O código é da PGE e pode ser alterado livremente pela TI. Não há partes compiladas nem
+dependências fechadas: tudo é Python e HTML/CSS/JavaScript legíveis.
+
+### Ambiente de desenvolvimento
+
+```powershell
+git clone historico-git.bundle reinf-flow     # ou extraia o ZIP do código
+cd reinf-flow
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]" -c requirements-validated.txt
+Copy-Item .env.example .env                    # REINF_AUTH_ENABLED=false para desenvolver sem login
+.\.venv\Scripts\alembic.exe upgrade head
+.\.venv\Scripts\uvicorn.exe reinf_service.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Com `--reload`, a API reinicia sozinha a cada alteração de código. Mudanças nas telas
+(`static/`) aparecem ao recarregar o navegador (atualize o `?v=` de `app.css`/`app.js` no
+`index.html` para os usuários não ficarem com a versão antiga em cache).
+
+### Onde fica cada coisa (`src/reinf_service/`)
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `main.py` | Rotas da API (todas as URLs `/api/v1/...`) e entrega das telas |
+| `static/index.html`, `app.js`, `app.css` | Interface principal (uma página, telas trocadas por `#endereço`) |
+| `static/login.*` | Tela de login, primeiro acesso e redefinição de senha |
+| `models.py`, `db.py`, `tenancy.py` | Tabelas do banco e separação por empresa |
+| `event_schemas.py`, `r1000.py`, `r2000.py` | Campos e validações de cada evento (Pydantic) |
+| `event_xml_builders.py`, `r1000.py`, `r2000.py`, `xml_builders.py` | Geração do XML de cada evento e do lote |
+| `signing.py`, `certificate_store.py`, `xsd_validation.py`, `schema_catalog.py` | Assinatura A1, guarda cifrada do certificado, validação no XSD oficial |
+| `services.py` | Criação de eventos, montagem de lotes, envio e consulta (WorkerService) |
+| `reinf_client.py`, `response_parser.py`, `preflight.py` | Comunicação com a Receita, leitura dos retornos, consulta do R-1000 |
+| `pipeline.py`, `import_flow.py` | Painel de pendências e "Importar e enviar" |
+| `bulk_import.py`, `sheet_r2000.py`, `import_report.py` | Leitura das planilhas e relatório de linhas recusadas |
+| `history.py`, `exclusion.py` | Histórico do evento, marcas Exc./Rec./Val., R-9000 e monitor de falhas |
+| `auth.py`, `security.py`, `audit.py`, `mailer.py` | Login, perfis, CSRF, auditoria e e-mail de senha |
+| `reference_import.py`, `rule_engine.py` | Tabelas de natureza e regras complementares (`rules/`) |
+| `config.py` | Todas as variáveis `REINF_*` lidas do `.env` |
+
+### Fluxo para uma alteração
+
+1. Altere o código e, se mudar o banco, crie a migração em `migrations/versions/`
+   (siga o padrão dos arquivos existentes) e rode `alembic upgrade head`.
+2. Crie ou ajuste o teste em `tests/` (há exemplos para cada parte do sistema).
+3. Rode `python -m pytest -q` e `python -m ruff check src tests` — tudo precisa passar.
+4. Registre no git (`git commit`), para manter o histórico de quem mudou o quê e por quê.
+5. No servidor: `docker compose ... up -d --build` (as migrações rodam sozinhas ao subir).
+
+### Alterações comuns
+
+- **Novo evento da EFD-Reinf:** modelo e validações (como `r2000.py`), gerador de XML, XSD em
+  `schemas/catalog.json`, rota em `main.py`, tela de consulta em `EVENT_LISTS` (`app.js`) e
+  formulário no `index.html`. O R-2010/R-2020 é o exemplo mais completo e recente.
+- **Nova coluna na planilha:** `bulk_import.py` (R-4010) ou `sheet_r2000.py` (R-2010/R-2020) e
+  `tools/gerar_modelo_planilha.py` (depois rode o gerador para atualizar o modelo).
+- **Nova validação de negócio:** nos modelos (`event_schemas.py`, `r2000.py`) ou em
+  `services._validate_business_rules`; as mensagens aparecem prontas na tela.
+- **Visual:** cores e medidas em variáveis no início de `static/app.css` (padrão do Portal do
+  Servidor da PGE-RJ); logos em `static/img/` (provisórios, copiados do portal).
+
+## 9. Pendências conhecidas
 
 1. **Teste com certificado A1 real** em produção restrita — ainda não feito (será a última etapa,
    com autorização do negócio). Toda a parte de comunicação foi testada com respostas simuladas.
@@ -154,7 +216,7 @@ python tools/gerar_modelo_planilha.py   # regenera a planilha-modelo
    negócio autorizar o uso fiscal.
 4. Processos de não retenção do R-2010/R-2020 não entram pela planilha (só pela edição do evento).
 
-## 9. Conferência da entrega
+## 10. Conferência da entrega
 
 `MANIFESTO-SHA256.csv` traz o hash de cada arquivo. O hash do ZIP vem em arquivo `.sha256.txt`
 separado. No PowerShell: `Get-FileHash .\arquivo.zip -Algorithm SHA256`.
